@@ -764,8 +764,12 @@ function vistaAhora() {
   const ev = eventos(v);
   const prox = ev.find(e => e.ms > ahora && !e.blando);
   const actualTrans = v._trans.find(t => ahora >= t.sal && ahora <= t.lle);
-  const camaHoy = v._camas.find(a => ahora >= a.inMs - 6 * 3600e3 && ahora <= a.outMs);
   const loc = ubicacion(v, ahora);
+  /* «Esta noche» es el hotel que cubre la noche de hoy (fecha local; de
+     madrugada, antes de las 5, aún cuenta la noche anterior). Así, el día que
+     cambiáis de hotel sale el nuevo aunque todavía no hayáis dejado el viejo. */
+  const noche = fechaISO(+hora(ahora, loc.tz).slice(0, 2) < 5 ? ahora - 86400e3 : ahora, loc.tz);
+  const camaHoy = v._camas.find(a => a.entrada <= noche && noche < a.salida);
   let h = "";
 
   /* --- Héroe --- */
@@ -945,24 +949,41 @@ function lineaDia(d, evDia) {
 /* ---------- Ruta del día en Google Maps ----------
    Sale del hotel donde habéis dormido, pasa por cada plan y cada comida que
    tenga «Buscar en Maps» (en el orden del día) y acaba en el hotel de esa
-   noche. Los hoteles solo entran si están en la ciudad de ese día: un día de
-   vuelo no mezcla ciudades. Sin ningún plan con Maps, no hay botón. Las comidas con varias opciones no
-   entran: todavía no sabéis cuál. Google admite 9 paradas intermedias por
-   enlace; si hay más, salen varios botones encadenados. */
+   noche. Cada parada va con su ciudad (la de la fila o, si está vacía, la del
+   día), así que un día de cambio de ciudad tiene una ruta por ciudad y nunca
+   una que cruce el país en coche. Los hoteles entran en la ruta de su ciudad.
+   Las islas (Buscar en Maps con «isla», «island», «koh»…) no entran: se llega
+   en barco y Maps no sabe calcularlo. Las comidas con varias opciones tampoco:
+   todavía no sabéis cuál. Un tramo sin ningún plan no tiene ruta. Google
+   admite 9 paradas intermedias por enlace; si hay más, salen varios botones. */
+const esIsla = q => /\b(isla|islas|islote|island|islands|isle|koh|ko|pulau)\b/i.test(String(q || ""));
+
+/** Devuelve [{ ciudad, puntos: [...] }], una entrada por ciudad con ruta. */
 function rutaDia(v, d) {
   const sitioCama = a => a.maps || (a.nombre + ", " + a.ciudad);
+  const igual = (a, b) => normCiudad(a) === normCiudad(b);
   const despierta = v._camas.find(a => a.entrada < d.fecha && d.fecha <= a.salida);
   const duerme = v._camas.find(a => a.entrada <= d.fecha && d.fecha < a.salida);
   const filas = d.planes.concat(d.comidas.filter(c =>
     d.comidas.filter(x => x.tipo === c.tipo).length === 1)).sort((a, b) => a._ms - b._ms || a._i - b._i);
-  const paradas = filas.filter(p => p.maps).map(p => p.maps);
-  if (!paradas.length) return [];                    // un día sin planes no tiene ruta
-  const puntos = [];
-  if (despierta && despierta.ciudad === d.ciudad) puntos.push(sitioCama(despierta));
-  puntos.push(...paradas);
-  if (duerme && duerme.ciudad === d.ciudad) puntos.push(sitioCama(duerme));
-  const limpios = puntos.filter((q, i) => i === 0 || q.trim().toLowerCase() !== puntos[i - 1].trim().toLowerCase());
-  return limpios.length >= 2 ? limpios : [];
+
+  /* Paradas seguidas de la misma ciudad forman un tramo */
+  const tramos = [];
+  filas.filter(p => p.maps && !esIsla(p.maps)).forEach(p => {
+    const ciudad = p.ciudad || d.ciudad || "";
+    const ult = tramos[tramos.length - 1];
+    if (ult && igual(ult.ciudad, ciudad)) ult.puntos.push(p.maps);
+    else tramos.push({ ciudad, puntos: [p.maps] });
+  });
+  if (!tramos.length) return [];                     // un día sin planes no tiene ruta
+
+  if (despierta) { const t = tramos.find(x => igual(x.ciudad, despierta.ciudad)); if (t) t.puntos.unshift(sitioCama(despierta)); }
+  if (duerme) { const t = tramos.slice().reverse().find(x => igual(x.ciudad, duerme.ciudad)); if (t) t.puntos.push(sitioCama(duerme)); }
+
+  return tramos.map(t => ({
+    ciudad: t.ciudad,
+    puntos: t.puntos.filter((q, i) => i === 0 || q.trim().toLowerCase() !== t.puntos[i - 1].trim().toLowerCase())
+  })).filter(t => t.puntos.length >= 2);
 }
 
 function urlRuta(puntos) {
@@ -1006,13 +1027,17 @@ function pieDia(v, d) {
 }
 
 function botonesRuta(v, d) {
-  const pts = rutaDia(v, d);
-  if (!pts.length) return "";
-  const tramos = [];
-  for (let i = 0; i < pts.length - 1; i += 10) tramos.push(pts.slice(i, i + 11));
-  return tramos.map((t, i) => `
+  const rutas = rutaDia(v, d);
+  if (!rutas.length) return "";
+  const variasCiudades = rutas.length > 1;
+  return rutas.map(r => {
+    const pts = r.puntos, partes = [];
+    for (let i = 0; i < pts.length - 1; i += 10) partes.push(pts.slice(i, i + 11));
+    const nombre = variasCiudades ? `Ruta · ${esc(r.ciudad)}` : "Ruta del día";
+    return partes.map((t, i) => `
     <a class="lt-ruta-btn" href="${esc(urlRuta(t))}" target="_blank" rel="noopener">${ico("ruta", 16)}
-      ${tramos.length > 1 ? `Ruta · parte ${i + 1} de ${tramos.length}` : `Ruta del día <span class="lt-ruta-n num">${pts.length}</span>`}</a>`).join("");
+      ${partes.length > 1 ? `${nombre} · parte ${i + 1} de ${partes.length}` : `${nombre} <span class="lt-ruta-n num">${pts.length}</span>`}</a>`).join("");
+  }).join("");
 }
 
 /* ---------- Fotos de portada ----------
