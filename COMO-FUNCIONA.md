@@ -80,6 +80,7 @@ Una fila por cosa. Las columnas que importan:
 - **Tipo**: *desayuno*, *comida*, *cena* o *para comer* hace que salga en el bloque de comidas del día y no en la lista de planes. Varias filas de *comida* el mismo día son opciones entre las que elegir. El resto de tipos solo cambian el icono.
 - **Fecha vacía**: sale en *Ideas sin fecha*.
 - **Ciudad**: opcional. Si no la pones, la app la deduce del hotel donde dormís.
+- **Buscar en Maps**: el nombre del sitio. Si Maps enseña una lista en vez del sitio, pon detrás una barra y su *place ID* de Google: `Small thai restaurant | ChIJITkGioslUDAR8XJjM_0i_vY`. Con el ID, el enlace y la Ruta del día van al sitio exacto. Vale también en `📱 Alojamientos`.
 - **Enlace**: opcional. Una dirección web (`https://…`) pegada tal cual: sale como botón debajo del plan. En barco, tren o bus el botón dice *Ver horario*.
 - **Barco, tren o bus con Nota**: la nota sale en una ficha destacada dentro del día.
 

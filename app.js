@@ -85,8 +85,26 @@ const eur = n => (n === null || n === undefined || !isFinite(n)) ? "—" :
   n.toLocaleString("es-ES", { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }) + " €";
 const miles = n => Number(n).toLocaleString("es-ES");
 
-const mapsUrl = q => "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(q);
-const rutaUrl = q => "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(q);
+/* «Buscar en Maps» puede llevar detrás de una barra el place ID de Google:
+   «Small thai restaurant | ChIJITkGioslUDAR8XJjM_0i_vY». Con el ID, Maps abre
+   la ficha de ese sitio exacto; solo con texto, a veces enseña una lista. */
+function sitioMaps(q) {
+  const s = String(q || "").trim();
+  const i = s.lastIndexOf("|");
+  if (i < 0) return { q: s, id: "" };
+  const id = s.slice(i + 1).trim(), nombre = s.slice(0, i).trim();
+  return /^[A-Za-z0-9_-]{10,}$/.test(id) && nombre ? { q: nombre, id } : { q: s, id: "" };
+}
+const mapsUrl = q => {
+  const s = sitioMaps(q);
+  return "https://www.google.com/maps/search/?api=1&query=" + encodeURIComponent(s.q) +
+    (s.id ? "&query_place_id=" + encodeURIComponent(s.id) : "");
+};
+const rutaUrl = q => {
+  const s = sitioMaps(q);
+  return "https://www.google.com/maps/dir/?api=1&destination=" + encodeURIComponent(s.q) +
+    (s.id ? "&destination_place_id=" + encodeURIComponent(s.id) : "");
+};
 const hojaUrl = id => "https://docs.google.com/spreadsheets/d/" + encodeURIComponent(id) + "/edit";
 
 const b64 = s => btoa(unescape(encodeURIComponent(s))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
@@ -956,7 +974,7 @@ function lineaDia(d, evDia) {
    en barco y Maps no sabe calcularlo. Las comidas con varias opciones tampoco:
    todavía no sabéis cuál. Un tramo sin ningún plan no tiene ruta. Google
    admite 9 paradas intermedias por enlace; si hay más, salen varios botones. */
-const esIsla = q => /\b(isla|islas|islote|island|islands|isle|koh|ko|pulau)\b/i.test(String(q || ""));
+const esIsla = q => /\b(isla|islas|islote|island|islands|isle|koh|ko|pulau)\b/i.test(sitioMaps(q).q);
 
 /** Devuelve [{ ciudad, puntos: [...] }], una entrada por ciudad con ruta. */
 function rutaDia(v, d) {
@@ -982,15 +1000,28 @@ function rutaDia(v, d) {
 
   return tramos.map(t => ({
     ciudad: t.ciudad,
-    puntos: t.puntos.filter((q, i) => i === 0 || q.trim().toLowerCase() !== t.puntos[i - 1].trim().toLowerCase())
+    puntos: t.puntos.filter((q, i) => i === 0 || clavePunto(q) !== clavePunto(t.puntos[i - 1]))
   })).filter(t => t.puntos.length >= 2);
 }
 
+/** Dos paradas seguidas iguales (mismo ID o mismo texto) cuentan como una. */
+const clavePunto = q => { const s = sitioMaps(q); return s.id || s.q.toLowerCase(); };
+
+/* Google solo acepta los ID de las paradas intermedias si los llevan todas;
+   si falta alguno, las intermedias van por texto (origen y destino, siempre
+   con su ID si lo tienen). */
 function urlRuta(puntos) {
   const enc = encodeURIComponent;
-  const o = puntos[0], dst = puntos[puntos.length - 1], medio = puntos.slice(1, -1);
-  return "https://www.google.com/maps/dir/?api=1&origin=" + enc(o) + "&destination=" + enc(dst) +
-    (medio.length ? "&waypoints=" + medio.map(enc).join("%7C") : "");
+  const P = puntos.map(sitioMaps);
+  const o = P[0], dst = P[P.length - 1], medio = P.slice(1, -1);
+  let u = "https://www.google.com/maps/dir/?api=1&origin=" + enc(o.q) +
+    (o.id ? "&origin_place_id=" + enc(o.id) : "") +
+    "&destination=" + enc(dst.q) + (dst.id ? "&destination_place_id=" + enc(dst.id) : "");
+  if (medio.length) {
+    u += "&waypoints=" + medio.map(x => enc(x.q)).join("%7C");
+    if (medio.every(x => x.id)) u += "&waypoint_place_ids=" + medio.map(x => enc(x.id)).join("%7C");
+  }
+  return u;
 }
 
 /* ---------- Texto del documento de itinerario ----------
