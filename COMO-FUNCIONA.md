@@ -67,6 +67,7 @@ En tu repositorio `viajes`:
 | Cambiar el presupuesto | **Precios** (tu pestaña de siempre) |
 | Cambiar la lista de la mochila | **Mochila** (tu pestaña de siempre) |
 | Poner el teléfono del seguro | `📱 Emergencia` |
+| Cambiar el nombre de un documento | `📱 Documentos` (o el lápiz en la app) |
 | Actualizar el tipo de cambio | `📱 Lugares`, columna *1 € =* |
 
 La app se actualiza al abrirla, al volver a ella tras un rato y al pulsar la nube de arriba.
@@ -125,7 +126,9 @@ Para que un viaje viejo deje de salir en la app: `📱 Viaje › Visible en la a
 - **Las zonas horarias son lo importante.** Cada ciudad de Transportes, Alojamientos e Itinerario tiene que estar en `📱 Lugares` escrita **igual**. Si no, la app usa la hora de España y te avisa en *Más › Cosas a revisar en la hoja*.
 - **Las horas de los vuelos van en hora local** de cada aeropuerto, como vienen en la reserva. La duración y las escalas las calcula la app.
 - **No cambies los ID** de `📱 Transportes` después de subir una tarjeta de embarque: la tarjeta va enganchada a ese ID.
-- **Las tarjetas de embarque y los documentos siguen guardados solo en cada móvil**, no en la hoja. Súbelos con wifi y guárdalos también en el correo.
+- **Los documentos y las tarjetas de embarque se comparten entre los dos móviles.** Lo que subes en uno va a tu Drive (carpeta `Documentos app`, junto a la hoja del viaje) y a la pestaña `📱 Documentos`; el otro móvil lo baja al actualizar y desde entonces lo ve sin conexión. Sin red, se queda como *Sin subir todavía* y sale solo al volver la cobertura.
+- **El nombre** se cambia con el lápiz (en la lista o en el visor) o en la columna *Nombre* de `📱 Documentos`. **Borrar** desde la app lo quita de los dos móviles y manda las imágenes a la papelera de Drive. No borres filas de `📱 Documentos` a mano salvo que quieras quitarlo de los dos móviles: la app hace lo que diga la hoja.
+- Las fotos se suben reducidas (2.000 px como mucho). De un PDF se sube la imagen de cada página.
 - **Las marcas de la mochila** son de cada móvil (cada uno hace su maleta).
 - **Si cambias el código del script** (no las hojas), ve a *Implementar › Gestionar implementaciones › ✏️ › Versión: Nueva versión*. La URL no cambia.
 - **Si cambias archivos de la app en GitHub**, sube el número `VERSION` de `sw.js`. Los móviles se recargan solos con la versión nueva.

@@ -584,3 +584,13 @@ a.btn { text-decoration: none; }
 .portada.con-foto .portada-ct { color: rgba(255,255,255,.9); }
 .portada.con-foto h3 { text-shadow: 0 1px 8px rgba(0,0,0,.35); }
 .portada.con-foto .portada-dib { display: none; }
+
+
+/* ---------- Documentos compartidos entre los dos móviles (v14) ---------- */
+.hoja { z-index: 110; }   /* el lápiz del visor abre la hoja encima del visor */
+.doc-nom, .doc-mini { cursor: pointer; }
+.doc-mini-nube { display: grid; place-items: center; color: var(--acento); background: var(--acento-luz); border-style: dashed; border-color: color-mix(in srgb, var(--acento) 40%, var(--borde)); }
+.doc-fila.remoto .doc-nom { color: var(--tinta-2); }
+.doc-estado { display: inline-flex; align-items: center; gap: 3px; color: var(--ambar); font-weight: 650; }
+.doc-btn { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; flex: 0 0 auto; background: var(--borde-2); color: var(--tinta-2); }
+.doc-btn:active { background: var(--borde); }

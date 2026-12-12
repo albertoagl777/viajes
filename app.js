@@ -240,11 +240,11 @@ function guardarDatos() {
 
 const SYNC = { estado: "reposo", error: null, enCurso: null, enviando: null };
 
-async function llamar(opciones, params) {
+async function llamar(opciones, params, espera) {
   const c = estado.conexion;
   if (!c) throw new Error("Sin conexión configurada");
   const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), 45000);
+  const t = setTimeout(() => ctrl.abort(), espera || 45000);
   try {
     let url = c.url, init = { redirect: "follow", signal: ctrl.signal };
     if (opciones === "GET") {
@@ -288,6 +288,7 @@ function sincronizar() {
         pintar(true);
       }
       if (estado.cola.length) empujar();
+      docsNube();                                  // subir y bajar documentos, por detrás
     } catch (e) {
       SYNC.estado = navigator.onLine === false ? "offline" : "error";
       SYNC.error = e.message;
@@ -301,7 +302,8 @@ function sincronizar() {
   return SYNC.enCurso;
 }
 
-/** Manda la cola de cambios de gastos. Lo que no sale se queda para luego. */
+/** Manda la cola de cambios (gastos, nombres y borrados de documentos).
+ *  Lo que no sale se queda para luego. */
 async function enviarCola() {
   if (!estado.cola.length || !estado.conexion) return;
   const ops = estado.cola.slice();
@@ -313,6 +315,7 @@ async function enviarCola() {
     DATOS.viajes.filter(v => v.hoja === hoja).forEach(v => v.gastosViaje = lista);
     VIAJES.filter(v => v.hoja === hoja).forEach(v => v.gastosViaje = lista);
   });
+  Object.entries(r.documentos || {}).forEach(([hoja, lista]) => ponerListaDocs(hoja, lista));
   guardarDatos();
 }
 
@@ -382,16 +385,255 @@ const DB = {
   borrar(id)     { return this._tx("readwrite", s => s.delete(id)); },
   todos(viajeId) {
     return this._tx("readonly", s => s.index("porViaje").getAll(viajeId));
+  },
+  todosTodos()   { return this._tx("readonly", s => s.getAll()); },
+  /** Un documento por su ID, o null si ya no está. */
+  async uno(id) {
+    const db = await this.abrir();
+    return new Promise((ok, ko) => {
+      const r = db.transaction("docs", "readonly").objectStore("docs").get(id);
+      r.onsuccess = () => ok(r.result || null);
+      r.onerror = () => ko(r.error);
+    });
   }
 };
 
-let DOCS = [];                                   // caché en memoria del viaje activo
-const docsDe = ref => DOCS.filter(d => d.refId === ref).sort((a, b) => a.creado - b.creado);
+/* Cada documento vive en el móvil (IndexedDB) y, si el script ya sabe de
+   documentos, también en tu Drive, con una fila en 📱 Documentos.
+     subido: false → solo está en este móvil; se sube en cuanto hay red.
+     subido: true  → está en Drive; si desaparece de la hoja, se borra aquí.
+   Los que están en Drive y aún no en este móvil salen como «remotos» (sin
+   imagen) hasta que se bajan. */
+let DOCS = [];                                   // los de este móvil, del viaje activo
+const NUBE = { enCurso: null, otraVez: false, subiendo: new Set(), bajando: new Set(), pendientes: 0, error: null };
+
+const nubeActiva = v => !!(v && Array.isArray(v.documentos));      // el script sabe de documentos
+const fechaDoc = c => typeof c === "number" ? c : (Date.parse(c || "") || 0);
+const opsDoc = (tipo, id) => estado.cola.filter(o => o.tipo === tipo && o.id === id);
+const opDoc = (tipo, id) => { const l = opsDoc(tipo, id); return l[l.length - 1] || null; };
+
+/** Lo de este móvil + lo que está en Drive y aún no se ha bajado. */
+function docsDe(ref) {
+  const v = viaje();
+  const aqui = new Set(DOCS.map(d => d.id));
+  const remotos = (nubeActiva(v) ? v.documentos : [])
+    .filter(s => s.ref === ref && !aqui.has(s.id) && !opDoc("doc_borrar", s.id))
+    .map(s => ({ id: s.id, refId: s.ref, nombre: (opDoc("doc_nombre", s.id) || s).nombre,
+                 creado: fechaDoc(s.creado), paginas: s.paginas || [], imagenes: [], remoto: true }));
+  return DOCS.filter(d => d.refId === ref).concat(remotos).sort((a, b) => a.creado - b.creado);
+}
 
 async function recargarDocs() {
-  if (!viaje()) { DOCS = []; return; }
-  try { DOCS = (await DB.todos(viaje().id)) || []; }
-  catch (e) { DOCS = []; console.warn("IndexedDB no disponible", e); }
+  try {
+    const todos = (await DB.todosTodos()) || [];
+    const v = viaje();
+    DOCS = v ? todos.filter(d => d.viajeId === v.id) : [];
+    NUBE.pendientes = todos.filter(d => !d.subido && nubeActiva(VIAJES.find(x => x.id === d.viajeId))).length;
+  } catch (e) { DOCS = []; console.warn("IndexedDB no disponible", e); }
+}
+
+/** La lista de 📱 Documentos que acaba de mandar el script. */
+function ponerListaDocs(hoja, lista) {
+  if (!Array.isArray(lista)) return;
+  DATOS.viajes.filter(v => v.hoja === hoja).forEach(v => v.documentos = lista);
+  VIAJES.filter(v => v.hoja === hoja).forEach(v => v.documentos = JSON.parse(JSON.stringify(lista)));
+}
+/** Cambia algo de un documento en la lista guardada, sin esperar al script. */
+function tocarListaDocs(hoja, id, fn) {
+  DATOS.viajes.concat(VIAJES).filter(v => v.hoja === hoja && Array.isArray(v.documentos)).forEach(v => {
+    v.documentos = v.documentos.map(d => d.id === id ? fn(Object.assign({}, d)) : d).filter(Boolean);
+  });
+}
+
+/* --- Imágenes para el viaje de ida y vuelta a Drive --- */
+
+const LADO_MAX = 2000, CALIDAD = 0.82;
+function imagenHtml(blob) {
+  return new Promise((ok, ko) => {
+    const u = URL.createObjectURL(blob), i = new Image();
+    i.onload = () => { URL.revokeObjectURL(u); ok(i); };
+    i.onerror = () => { URL.revokeObjectURL(u); ko(new Error("Formato de imagen no admitido")); };
+    i.src = u;
+  });
+}
+function cargarImagen(blob) {
+  return window.createImageBitmap ? createImageBitmap(blob).catch(() => imagenHtml(blob)) : imagenHtml(blob);
+}
+const blobABase64 = b => new Promise((ok, ko) => {
+  const r = new FileReader();
+  r.onload = () => ok(String(r.result).split(",")[1] || "");
+  r.onerror = () => ko(r.error);
+  r.readAsDataURL(b);
+});
+function base64ABlob(s, tipo) {
+  const bin = atob(s), a = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) a[i] = bin.charCodeAt(i);
+  return new Blob([a], { type: tipo || "image/jpeg" });
+}
+/** Una página lista para subir: JPEG de 2000 px como mucho, en base64. */
+async function aJpegBase64(blob) {
+  const img = await cargarImagen(blob);
+  const k = Math.min(1, LADO_MAX / Math.max(img.width, img.height));
+  const c = document.createElement("canvas");
+  c.width = Math.max(1, Math.round(img.width * k)); c.height = Math.max(1, Math.round(img.height * k));
+  const ctx = c.getContext("2d");
+  ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, c.width, c.height);
+  ctx.drawImage(img, 0, 0, c.width, c.height);
+  if (img.close) img.close();
+  const jpg = await new Promise((ok, ko) => c.toBlob(b => b ? ok(b) : ko(new Error("No se pudo preparar la imagen")), "image/jpeg", CALIDAD));
+  return blobABase64(jpg);
+}
+
+/* --- Sincronización de documentos con Drive ---
+   Va por detrás y nunca bloquea la app: sube lo que solo está aquí, aplica
+   los cambios de nombre y los borrados hechos en el otro móvil y baja lo que
+   falta del viaje activo. Los nombres y borrados hechos aquí van por la cola
+   de cambios, como los gastos. */
+
+function docsNube() {
+  if (!estado.conexion) return Promise.resolve();
+  if (NUBE.enCurso) { NUBE.otraVez = true; return NUBE.enCurso; }
+  NUBE.enCurso = (async () => {
+    NUBE.error = null;
+    try {
+      await subirDocs();
+      await alinearDocs();
+      await bajarDocs();
+    } catch (e) { NUBE.error = e.message; console.warn("Documentos:", e); }
+    finally {
+      NUBE.enCurso = null;
+      await recargarDocs();
+      pintarSync();
+      repintarDocs();
+      if (NUBE.otraVez) { NUBE.otraVez = false; docsNube(); }
+    }
+  })();
+  return NUBE.enCurso;
+}
+
+/** Vuelve a pintar si en pantalla hay documentos y no hay nada abierto encima. */
+function repintarDocs() {
+  if ($("#hoja").dataset.abierto === "1" || $("#visor").dataset.abierto === "1") return;
+  if (["ahora", "transportes", "mas"].includes(estado.pestana) && viaje()) pintar(true);
+}
+
+async function subirDocs() {
+  const todos = (await DB.todosTodos()) || [];
+  let hubo = false;
+  for (const d of todos) {
+    if (d.subido || !d.imagenes || !d.imagenes.length) continue;
+    const v = VIAJES.find(x => x.id === d.viajeId);
+    if (!nubeActiva(v)) continue;
+    if (navigator.onLine === false) break;
+    NUBE.subiendo.add(d.id); repintarDocs();
+    try {
+      const paginas = [];
+      for (const b of d.imagenes.slice(0, 10)) paginas.push(await aJpegBase64(b));
+      const r = await llamar("POST", { accion: "doc_subir", hoja: v.hoja,
+        doc: { id: d.id, nombre: d.nombre, ref: d.refId, creado: d.creado }, paginas }, 180000);
+      if (!Array.isArray(r.documentos)) throw new Error("el script no está actualizado");
+      ponerListaDocs(v.hoja, r.documentos);
+      const ahora = await DB.uno(d.id);
+      if (ahora) {
+        ahora.subido = true; ahora.nube = true;
+        await DB.poner(ahora);
+        // Si le cambiaste el nombre mientras subía, el nombre nuevo va detrás
+        if (ahora.nombre !== d.nombre) estado.cola.push({ opId: nuevoId("o"), tipo: "doc_nombre", hoja: v.hoja, id: d.id, nombre: ahora.nombre });
+      } else {
+        // Lo borraste mientras subía: se borra también de Drive
+        estado.cola.push({ opId: nuevoId("o"), tipo: "doc_borrar", hoja: v.hoja, id: d.id });
+        tocarListaDocs(v.hoja, d.id, () => null);
+      }
+      hubo = true;
+    } catch (e) {
+      NUBE.error = "No se pudo subir «" + d.nombre + "»: " + e.message;
+      console.warn(NUBE.error);
+      if (/no está actualizado|clave/.test(e.message)) break;
+    } finally { NUBE.subiendo.delete(d.id); }
+  }
+  if (hubo) { guardarDatos(); guardarEstado(); if (estado.cola.length) empujar(); }
+  return hubo;
+}
+
+/** Nombres, a qué va cada uno y borrados: manda lo que diga la hoja, salvo
+ *  un cambio de nombre hecho aquí que aún no ha salido. */
+async function alinearDocs() {
+  const todos = (await DB.todosTodos()) || [];
+  let hubo = false;
+  for (const d of todos) {
+    if (!d.subido) continue;
+    const v = VIAJES.find(x => x.id === d.viajeId);
+    if (!nubeActiva(v)) continue;
+    const s = v.documentos.find(x => x.id === d.id);
+    if (!s) { await DB.borrar(d.id); hubo = true; continue; }       // lo borró el otro móvil
+    const pend = opDoc("doc_nombre", d.id);
+    const nombre = pend ? pend.nombre : s.nombre;
+    if (nombre !== d.nombre || s.ref !== d.refId) {
+      d.nombre = nombre; d.refId = s.ref;
+      await DB.poner(d); hubo = true;
+    }
+  }
+  return hubo;
+}
+
+/** Baja al móvil lo que está en Drive y aquí no, del viaje que estás viendo. */
+async function bajarDocs() {
+  const v = viaje();
+  if (!nubeActiva(v)) return false;
+  const aqui = new Set(((await DB.todos(v.id)) || []).map(d => d.id));
+  let hubo = false;
+  for (const s of v.documentos.slice()) {
+    if (aqui.has(s.id) || opDoc("doc_borrar", s.id) || NUBE.bajando.has(s.id)) continue;
+    if (navigator.onLine === false) break;
+    NUBE.bajando.add(s.id); repintarDocs();
+    try {
+      const imagenes = [];
+      for (const a of s.paginas || []) {
+        const r = await llamar("GET", { accion: "doc", hoja: v.hoja, archivo: a }, 90000);
+        if (!r.datos) throw new Error("el script no está actualizado");
+        imagenes.push(base64ABlob(r.datos, r.tipo));
+      }
+      if (!imagenes.length) continue;
+      const pend = opDoc("doc_nombre", s.id);
+      await DB.poner({ id: s.id, viajeId: v.id, refId: s.ref, nombre: pend ? pend.nombre : s.nombre,
+        tipo: "image/jpeg", creado: fechaDoc(s.creado) || Date.now(), imagenes, subido: true, nube: true });
+      hubo = true;
+    } catch (e) {
+      NUBE.error = "No se pudo bajar «" + s.nombre + "»: " + e.message;
+      console.warn(NUBE.error);
+      if (/no está actualizado|clave/.test(e.message)) break;
+    } finally { NUBE.bajando.delete(s.id); }
+  }
+  return hubo;
+}
+
+/** Lápiz: cambia el nombre aquí y, si está en Drive, también allí. */
+async function renombrarDoc(id, nombre) {
+  const v = viaje();
+  const local = await DB.uno(id);
+  if (local) { local.nombre = nombre; await DB.poner(local); }
+  const enNube = nubeActiva(v) && ((local && local.subido) || (!local && v.documentos.some(s => s.id === id)));
+  if (enNube) {
+    estado.cola = estado.cola.filter(o => !(o.tipo === "doc_nombre" && o.id === id));
+    estado.cola.push({ opId: nuevoId("o"), tipo: "doc_nombre", hoja: v.hoja, id, nombre });
+    tocarListaDocs(v.hoja, id, d => Object.assign(d, { nombre }));
+    guardarEstado(); guardarDatos(); empujar();
+  }
+  await recargarDocs();
+}
+
+/** Papelera del visor: se borra aquí y, si estaba en Drive, de los dos móviles. */
+async function borrarDoc(id) {
+  const v = viaje();
+  const local = await DB.uno(id);
+  await DB.borrar(id);
+  if (local && local.subido && nubeActiva(v)) {
+    estado.cola = estado.cola.filter(o => !(o.tipo === "doc_nombre" && o.id === id));
+    estado.cola.push({ opId: nuevoId("o"), tipo: "doc_borrar", hoja: v.hoja, id });
+    tocarListaDocs(v.hoja, id, () => null);
+    guardarEstado(); guardarDatos(); empujar();
+  }
+  await recargarDocs();
 }
 
 /* --- Importar un archivo (imagen o PDF) --- */
@@ -437,9 +679,9 @@ async function importarArchivo(file, refId, etiqueta) {
   const id = "d" + Date.now() + Math.random().toString(36).slice(2, 7);
   const doc = {
     id, viajeId: viaje().id, refId,
-    nombre: etiqueta || file.name || "Documento",
+    nombre: String(etiqueta || file.name || "Documento").replace(/\.[a-z0-9]{2,5}$/i, "") || "Documento",
     tipo: file.type, creado: Date.now(),
-    original: file, imagenes: []
+    original: file, imagenes: [], subido: false
   };
   if (/pdf/i.test(file.type) || /\.pdf$/i.test(file.name || "")) {
     doc.imagenes = await pdfAImagenes(file);
@@ -713,18 +955,34 @@ let _mini = [];
 function urlMini(blob) { const u = URL.createObjectURL(blob); _mini.push(u); return u; }
 function liberarMinis() { _mini.forEach(u => URL.revokeObjectURL(u)); _mini = []; }
 
+/** Una fila de documento: miniatura, nombre, estado y lápiz. Los que están
+ *  en Drive y aún no en este móvil salen con una nube en vez de miniatura. */
+function filaDoc(d) {
+  const id = esc(d.id);
+  const paginas = d.remoto ? d.paginas.length : d.imagenes.length;
+  let estadoTx = "";
+  if (d.remoto) estadoTx = NUBE.bajando.has(d.id) ? "Bajando…" : "Sin bajar a este móvil";
+  else if (!d.subido && nubeActiva(viaje())) estadoTx = NUBE.subiendo.has(d.id) ? "Subiendo…" : "Sin subir todavía";
+  const mueve = NUBE.bajando.has(d.id) || NUBE.subiendo.has(d.id);
+  const abrir = d.remoto ? `data-bajar="${id}"` : `data-ver="${id}"`;
+  const mini = d.remoto
+    ? `<div class="doc-mini doc-mini-nube" ${abrir}>${ico(mueve ? "refrescar" : "nube", 20, mueve ? 'class="gira"' : "")}</div>`
+    : `<img class="doc-mini" ${abrir} alt="" src="${urlMini(d.imagenes[0])}">`;
+  const sub = [paginas > 1 ? paginas + " páginas" : null, new Date(d.creado).toLocaleDateString("es-ES")].filter(Boolean).join(" · ");
+  return `<div class="doc-fila${d.remoto ? " remoto" : ""}">
+    ${mini}
+    <div class="doc-nom" ${abrir}>${esc(d.nombre)}
+      <div class="doc-sub">${esc(sub)}${estadoTx ? ` · <span class="doc-estado">${ico(mueve ? "refrescar" : "nube", 12, mueve ? 'class="gira"' : "")} ${esc(estadoTx)}</span>` : ""}</div>
+    </div>
+    <button class="doc-btn" data-renombrar="${id}" aria-label="Cambiar el nombre">${ico("lapiz", 16)}</button>
+  </div>`;
+}
+
 function bloqueDocs(refId, titulo, textoBoton) {
-  const ds = docsDe(refId).filter(d => d.imagenes && d.imagenes.length);
+  const ds = docsDe(refId).filter(d => d.remoto || (d.imagenes && d.imagenes.length));
   return `<div class="docs">
     <div class="docs-tit">${esc(titulo)}</div>
-    ${ds.map(d => `
-      <div class="doc-fila">
-        <img class="doc-mini" data-ver="${d.id}" alt="" src="${urlMini(d.imagenes[0])}">
-        <div class="doc-nom" data-ver="${d.id}">${esc(d.nombre)}
-          <div class="doc-sub">${d.imagenes.length > 1 ? d.imagenes.length + " páginas · " : ""}${new Date(d.creado).toLocaleDateString("es-ES")}</div>
-        </div>
-        <button class="cab-btn" style="background:var(--borde-2);color:var(--tinta-2)" data-ver="${d.id}" aria-label="Abrir">${ico("flecha", 18)}</button>
-      </div>`).join("")}
+    ${ds.map(filaDoc).join("")}
     <label class="btn suave" style="margin-top:${ds.length ? "10" : "0"}px">
       ${ico("subir", 18)} ${esc(textoBoton)}
       <input type="file" accept="image/*,application/pdf" data-subir="${esc(refId)}" hidden>
@@ -1478,6 +1736,15 @@ function vistaMas() {
   const v = viaje();
   let h = "";
 
+  /* --- Documentos generales (antes de la mochila: se miran más) --- */
+  const compartidos = nubeActiva(v);
+  h += seccion("doc", "Documentos del viaje", compartidos
+    ? "Seguro, visados, reservas… los veis en los dos móviles"
+    : "Seguro, visados, reservas… guardados en este móvil");
+  h += `<div class="tarjeta">
+    ${NUBE.error ? `<div class="aviso" style="margin:12px 14px 0">${ico("alerta", 16)}<div>${esc(NUBE.error)}. Se reintenta solo al actualizar.</div></div>` : ""}
+    ${bloqueDocs("general", compartidos ? "En los dos móviles" : "Guardados en este móvil", "Subir un documento")}</div>`;
+
   /* --- Mochila --- */
   if (v.mochila.length) {
     const total = v.mochila.reduce((s, g) => s + g.items.length, 0);
@@ -1497,10 +1764,6 @@ function vistaMas() {
       </div>`;
     });
   }
-
-  /* --- Documentos generales --- */
-  h += seccion("doc", "Documentos del viaje", "Seguro, visados, reservas… guardados en este móvil");
-  h += `<div class="tarjeta">${bloqueDocs("general", "Guardados en este móvil", "Subir un documento")}</div>`;
 
   /* --- Emergencia --- */
   if (v.emergencia && v.emergencia.length) {
@@ -1560,8 +1823,8 @@ function vistaMas() {
       <span class="tx"><b>Conexión con el script</b><br><span class="sub">${esc(estado.conexion ? recortarUrl(estado.conexion.url) : "Sin configurar")}</span></span>
     </button>
     <div class="check-fila" style="display:block">
-      <div class="nota">Documentos guardados en este móvil: <b class="num">${DOCS.length}</b>.
-      Se quedan aquí aunque cierres la app o te quedes sin datos.</div>
+      <div class="nota">Documentos guardados en este móvil: <b class="num">${DOCS.length}</b>${NUBE.pendientes ? ` · <b class="num">${NUBE.pendientes}</b> sin subir` : ""}.
+      Se quedan aquí aunque cierres la app o te quedes sin datos${compartidos ? ", y una copia en tu Drive (carpeta «Documentos app») para el otro móvil" : ""}.</div>
     </div>
   </div>`;
   return h;
@@ -1808,6 +2071,39 @@ function hojaAnadirViaje() {
   };
 }
 
+/** Lápiz de un documento (en la lista o en el visor). */
+function hojaRenombrar(id) {
+  const d = DOCS.find(x => x.id === id) || docsDeTodos().find(x => x.id === id);
+  if (!d) return;
+  const enNube = nubeActiva(viaje()) && (d.remoto || d.subido);
+  abrirHoja(`
+    ${tituloHoja("Cambiar el nombre", enNube ? "Lo veréis cambiado en los dos móviles y en la pestaña 📱 Documentos." : "")}
+    <div class="campo"><label>Nombre</label>
+      <input id="rNombre" maxlength="120" autocomplete="off" value="${esc(d.nombre)}"></div>
+    <button class="btn" id="rOk">Guardar</button>
+    <button class="btn peligro" data-cerrar-hoja style="margin-top:4px;color:var(--tinta-3)">Cancelar</button>`);
+  const inp = $("#rNombre");
+  setTimeout(() => { inp.focus(); inp.select(); }, 250);
+  const guardar = async () => {
+    const nombre = inp.value.replace(/\s+/g, " ").trim().slice(0, 120);
+    if (!nombre) { inp.focus(); return; }
+    $("#rOk").disabled = true;
+    await renombrarDoc(id, nombre);
+    cerrarHoja();
+    if ($("#visor").dataset.abierto === "1") $("#visorNombre").textContent = nombre;
+    else pintar(true);
+    pintarSync();
+  };
+  $("#rOk").onclick = guardar;
+  inp.addEventListener("keydown", e => { if (e.key === "Enter") guardar(); });
+}
+/** Todos los documentos del viaje, de cualquier trayecto (también los remotos). */
+function docsDeTodos() {
+  const v = viaje();
+  const refs = new Set(DOCS.map(d => d.refId).concat(nubeActiva(v) ? v.documentos.map(s => s.ref) : []));
+  return [...refs].flatMap(docsDe);
+}
+
 function hojaConexion() {
   abrirHoja(`
     ${tituloHoja("Conexión con el script")}
@@ -1909,10 +2205,10 @@ function pintarProgreso(v, ahora) {
 function pintarSync() {
   const b = $("#cabSync");
   if (b) {
-    const pend = estado.cola.length;
+    const pend = estado.cola.length + NUBE.pendientes;       // cambios + documentos sin subir
     let icono = "nubeOk", clase = "";
     if (!estado.conexion) { icono = "nubeNo"; }
-    else if (SYNC.estado === "cargando" || SYNC.enviando) { icono = "refrescar"; clase = "gira"; }
+    else if (SYNC.estado === "cargando" || SYNC.enviando || NUBE.subiendo.size || NUBE.bajando.size) { icono = "refrescar"; clase = "gira"; }
     else if (SYNC.estado === "error" || SYNC.estado === "offline") { icono = "nubeNo"; }
     else if (pend) { icono = "nube"; }
     b.innerHTML = ico(icono, 20, clase ? `class="${clase}"` : "") + (pend ? `<span class="punto num">${pend}</span>` : "");
@@ -1962,12 +2258,12 @@ function cambiarViaje(id) {
   estado.viajeActivo = v ? v.id : null;
   FILTRO_CIUDAD = "Todas"; FILTRO_MODO = "todos"; ABIERTO_CAT = null;
   guardarEstado();
-  recargarDocs().then(() => pintar());
+  recargarDocs().then(() => { pintar(); docsNube(); });
 }
 
 /* --- Delegación de eventos --- */
 document.addEventListener("click", async ev => {
-  const t = ev.target.closest("[data-tab],[data-ver],[data-ciudad],[data-modo],[data-cat],[data-check],[data-modo-noche],[data-cambiar-viaje],[data-elegir-viaje],[data-nuevo-gasto],[data-editar-gasto],[data-tipo],[data-cerrar-hoja],[data-cerrar-visor],[data-borrar-doc],[data-sincronizar],[data-invitar],[data-anadir-viaje],[data-conectar],[data-conexion]");
+  const t = ev.target.closest("[data-tab],[data-ver],[data-ciudad],[data-modo],[data-cat],[data-check],[data-modo-noche],[data-cambiar-viaje],[data-elegir-viaje],[data-nuevo-gasto],[data-editar-gasto],[data-tipo],[data-cerrar-hoja],[data-cerrar-visor],[data-borrar-doc],[data-renombrar],[data-renombrar-visor],[data-bajar],[data-sincronizar],[data-invitar],[data-anadir-viaje],[data-conectar],[data-conexion]");
   if (!t) return;
   const d = t.dataset;
 
@@ -1994,11 +2290,18 @@ document.addEventListener("click", async ev => {
   else if (d.editarGasto) hojaGasto(d.editarGasto);
   else if (d.tipo) hojaTipo(d.tipo);
   else if (d.cerrarHoja !== undefined) cerrarHoja();
-  else if (d.cerrarVisor !== undefined) cerrarVisor();
+  else if (d.cerrarVisor !== undefined) { cerrarVisor(); repintarDocs(); }
   else if (d.borrarDoc !== undefined) {
     const id = $("#visorBorrar").dataset.doc;
-    if (!confirmarBorrado()) return;
-    await DB.borrar(id); await recargarDocs(); cerrarVisor(); pintar(true);
+    if (!confirmarBorrado(id)) return;
+    await borrarDoc(id); cerrarVisor(); pintar(true); pintarSync();
+  }
+  else if (d.renombrar) hojaRenombrar(d.renombrar);
+  else if (d.renombrarVisor !== undefined) hojaRenombrar($("#visorBorrar").dataset.doc);
+  else if (d.bajar) {
+    if (NUBE.bajando.has(d.bajar)) toast("Bajándolo…");
+    else if (navigator.onLine === false) toast("Hace falta conexión para bajarlo");
+    else { toast("Bajando el documento…"); docsNube(); }
   }
   else if (d.sincronizar !== undefined) { sincronizar().then(() => { if (SYNC.estado === "ok") toast("Actualizado"); }); pintarSync(); }
   else if (d.invitar !== undefined) invitar();
@@ -2009,10 +2312,13 @@ document.addEventListener("click", async ev => {
 
 /* Botón de borrar del visor: doble pulsación para no borrar sin querer */
 let _borrarArmado = 0;
-function confirmarBorrado() {
+function confirmarBorrado(id) {
   const b = $("#visorBorrar");
   if (Date.now() - _borrarArmado < 3000) { _borrarArmado = 0; b.classList.remove("armado"); return true; }
-  _borrarArmado = Date.now(); b.classList.add("armado"); toast("Pulsa otra vez para borrar");
+  const doc = DOCS.find(x => x.id === id);
+  const deLosDos = doc && doc.subido && nubeActiva(viaje());
+  _borrarArmado = Date.now(); b.classList.add("armado");
+  toast(deLosDos ? "Pulsa otra vez para borrarlo de los dos móviles" : "Pulsa otra vez para borrar");
   setTimeout(() => b.classList.remove("armado"), 3000);
   return false;
 }
@@ -2029,7 +2335,8 @@ document.addEventListener("change", async ev => {
   if (etq) etq.innerHTML = "Procesando…";
   try {
     await importarArchivo(file, inp.dataset.subir, file.name);
-    pintar(true);
+    pintar(true); pintarSync();
+    docsNube();                                    // se sube ya si hay red
   } catch (e) {
     if (etq) etq.innerHTML = original;
     toast("No se pudo guardar: " + e.message);
