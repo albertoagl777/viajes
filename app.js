@@ -208,7 +208,6 @@ let estado = {
   viajeActivo: null, tema: "dia", pestana: "ahora",
   check: {}, tipos: {}, gastos: {}, contactos: {},
   conexion: null,   // { url, clave }
-  yo: null,         // quién usa este móvil
   cola: []          // cambios de gastos pendientes de subir a la hoja
 };
 
@@ -339,7 +338,7 @@ function migrarGastosAntiguos() {
     if (!v || !Array.isArray(lista)) return;
     lista.forEach(g => {
       estado.cola.push({ opId: nuevoId("o"), tipo: "gasto", hoja: v.hoja, gasto: {
-        id: g.id || nuevoId("g"), fecha: g.fecha, quien: estado.yo || "", concepto: g.concepto,
+        id: g.id || nuevoId("g"), fecha: g.fecha, quien: "", concepto: g.concepto,
         categoria: g.categoria, importe: g.importe, moneda: g.moneda, eur: null, creado: g.creado || Date.now()
       }});
       movidos++;
@@ -731,16 +730,6 @@ function bloqueDocs(refId, titulo, textoBoton) {
       <input type="file" accept="image/*,application/pdf" data-subir="${esc(refId)}" hidden>
     </label>
   </div>`;
-}
-
-function inicial(nombre) { return esc((nombre || "?").trim().charAt(0).toUpperCase()); }
-function colorPersona(nombre) {
-  const v = viaje();
-  const i = v ? v.viajeros.indexOf(nombre) : -1;
-  return i === 0 ? "var(--acento)" : i === 1 ? "var(--acento-2)" : "var(--tinta-3)";
-}
-function avatar(nombre, t = 26) {
-  return `<span class="avatar" style="width:${t}px;height:${t}px;background:${colorPersona(nombre)}" title="${esc(nombre)}">${inicial(nombre)}</span>`;
 }
 
 /** Bloque de comidas de un día: Desayuno / Comida / Cena / Para comer */
@@ -1356,12 +1345,16 @@ function vistaDinero() {
   const v = viaje();
   let h = "";
 
-  /* --- Gastos del viaje (compartidos) --- */
-  const lista = gastosVista(v);
+  /* --- Gastos apuntados en la app (compartidos) ---
+     Lo apuntado con fecha ANTERIOR al primer día del viaje es una reserva
+     hecha desde casa (un vuelo, una excursión…): va a Presupuesto, con lo de
+     la pestaña Precios. Lo apuntado desde el primer día es gasto del viaje. */
+  const todos = gastosVista(v);
+  const esReserva = g => !!g.fecha && g.fecha < v.inicio;
+  const lista = todos.filter(g => !esReserva(g));
+  const reservas = todos.filter(esReserva);
   const total = lista.reduce((s, g) => s + aEuros(g), 0);
-  const porPersona = {};
-  v.viajeros.forEach(p => porPersona[p] = 0);
-  lista.forEach(g => { const q = g.quien || "Sin asignar"; porPersona[q] = (porPersona[q] || 0) + aEuros(g); });
+  const desde = fechaCorta(v.inicio);
   const porCat = {};
   lista.forEach(g => { porCat[g.categoria || "Otros"] = (porCat[g.categoria || "Otros"] || 0) + aEuros(g); });
   const cats = Object.entries(porCat).sort((a, b) => b[1] - a[1]);
@@ -1369,8 +1362,7 @@ function vistaDinero() {
   h += `<div class="total-hero gastado">
     <div class="et">Gastado en el viaje</div>
     <div class="vl num">${eur(r2(total))}</div>
-    <div class="personas">${Object.entries(porPersona).filter(([p, n]) => n || v.viajeros.includes(p)).map(([p, n]) =>
-      `<span class="persona">${avatar(p, 20)}<span>${esc(p)}</span><b class="num">${eur(r2(n))}</b></span>`).join("")}</div>
+    <div class="sb">${lista.length ? `${lista.length} ${lista.length === 1 ? "gasto" : "gastos"} desde el ${esc(desde)}` : `Cuenta desde el ${esc(desde)}`}${reservas.length ? " · lo de antes está en Presupuesto" : ""}</div>
     <button class="btn apuntar" data-nuevo-gasto>${ico("mas", 18)} Apuntar un gasto</button>
     <div class="sync-linea" id="syncLinea">${lineaSync()}</div>
   </div>`;
@@ -1394,14 +1386,14 @@ function vistaDinero() {
       h += `<button class="gasto-fila" data-editar-gasto="${esc(g.id)}">
         <span class="gasto-ico">${ico(ICO_CAT[g.categoria] || "cartera", 16)}</span>
         <span class="tx"><span class="n">${esc(g.concepto)}</span>
-          <span class="d">${g.quien ? esc(g.quien) + " · " : ""}${esc(g.categoria || "Otros")}${g.moneda !== "EUR" ? " · " + miles(g.importe) + " " + esc(g.moneda) : ""}</span></span>
+          <span class="d">${esc(g.categoria || "Otros")}${g.moneda !== "EUR" ? " · " + miles(g.importe) + " " + esc(g.moneda) : ""}</span></span>
         ${g.pendiente ? `<span class="subiendo" title="Pendiente de subir">${ico("nube", 14)}</span>` : ""}
         <span class="pr num">${eur(r2(aEuros(g)))}</span>
       </button>`;
     });
     h += `</div>`;
   } else {
-    h += `<div class="tarjeta"><div class="vacio">Aún no habéis apuntado nada.<br><span style="font-size:12.5px">Lo que apuntéis aquí lo veréis los dos, y queda en la pestaña 📱 Gastos viaje.</span></div></div>`;
+    h += `<div class="tarjeta"><div class="vacio">Aún no hay gastos del viaje.<br><span style="font-size:12.5px">Lo que apuntéis lo veréis los dos y queda en la pestaña 📱 Gastos viaje. Si es de antes del ${esc(desde)}, sale en Presupuesto.</span></div></div>`;
   }
 
   /* --- Conversor --- */
@@ -1430,6 +1422,11 @@ function vistaDinero() {
     items.push({ categoria: "Alojamiento", fecha: a.entrada, detalle: a.nombre, precio: a.precio || 0,
       pagado: a.pagado !== false && a.pagado !== "parte", nota: [a.pagado === "parte" ? "pagado en parte" : null, a.puntos ? miles(a.puntos) + " puntos" : null].filter(Boolean).join(" · ") || null });
   });
+  reservas.forEach(g => {
+    items.push({ categoria: g.categoria || "Otros", fecha: g.fecha, detalle: g.concepto, precio: r2(aEuros(g)), pagado: true,
+      nota: [g.moneda !== "EUR" ? miles(g.importe) + " " + g.moneda : null, "apuntado en la app"].filter(Boolean).join(" · "),
+      gastoId: g.id, pendiente: !!g.pendiente });
+  });
   if (items.length) {
     const totalP = items.reduce((s, g) => s + g.precio, 0);
     const pend = items.filter(g => !g.pagado).reduce((s, g) => s + g.precio, 0);
@@ -1439,7 +1436,7 @@ function vistaDinero() {
       .map(([c, it]) => ({ c, it, suma: it.reduce((s, x) => s + x.precio, 0) }))
       .sort((a, b) => b.suma - a.suma);
 
-    h += seccion("ticket", "Presupuesto", "Lo reservado antes de salir · Precios y 📱 Alojamientos");
+    h += seccion("ticket", "Presupuesto", `Lo reservado antes de salir · Precios, hoteles y lo apuntado antes del ${desde}`);
     h += `<div class="tarjeta resumen-p">
       <div><div class="et">Reservado</div><div class="vl num">${eur(r2(totalP))}</div></div>
       <div><div class="et">${pend ? "Por pagar" : "Estado"}</div><div class="vl num" style="color:${pend ? "var(--ambar)" : "var(--verde)"}">${pend ? eur(r2(pend)) : "Todo pagado"}</div></div>
@@ -1459,11 +1456,15 @@ function vistaDinero() {
           <div class="barra"><i style="width:${totalP ? (suma / totalP * 100).toFixed(1) : 0}%"></i></div>
         </button>
         <div class="acor-cuerpo"><div>
-          ${it.map(g => `<div class="gasto-fila estatica">
+          ${it.map(g => {
+            const etiq = g.gastoId ? `button class="gasto-fila" data-editar-gasto="${esc(g.gastoId)}"` : `div class="gasto-fila estatica"`;
+            return `<${etiq}>
             <span class="tx"><span class="n">${esc(g.detalle)}</span>
-              <span class="d">${g.fecha ? esc(fechaCorta(g.fecha)) : ""}${g.nota ? " · " + esc(g.nota) : ""}${g.pagado ? "" : " · pendiente"}</span></span>
+              <span class="d">${[g.fecha ? esc(fechaCorta(g.fecha)) : null, g.nota ? esc(g.nota) : null, g.pagado ? null : "pendiente"].filter(Boolean).join(" · ")}</span></span>
+            ${g.pendiente ? `<span class="subiendo" title="Pendiente de subir">${ico("nube", 14)}</span>` : ""}
             <span class="pr num" style="color:${g.pagado ? "var(--tinta)" : "var(--ambar)"}">${eur(g.precio)}</span>
-          </div>`).join("")}
+          </${g.gastoId ? "button" : "div"}>`;
+          }).join("")}
         </div></div>
       </div>`;
     });
@@ -1538,10 +1539,6 @@ function vistaMas() {
   const noche = estado.tema === "noche";
   h += seccion("sol", "Ajustes", "");
   h += `<div class="tarjeta">
-    <button class="check-fila" data-quien aria-pressed="false">
-      <span class="ajuste-ico">${estado.yo ? avatar(estado.yo, 24) : ico("persona", 20)}</span>
-      <span class="tx"><b>${estado.yo ? "Este móvil es de " + esc(estado.yo) : "¿De quién es este móvil?"}</b><br><span class="sub">Para saber quién pagó cada gasto</span></span>
-    </button>
     <button class="check-fila" data-invitar aria-pressed="false">
       <span class="ajuste-ico">${ico("compartir", 20)}</span>
       <span class="tx"><b>Conectar otro móvil</b><br><span class="sub">Manda un enlace y se configura solo</span></span>
@@ -1611,7 +1608,6 @@ async function conectar(url, clave) {
   pintar();
   await sincronizar();
   if (SYNC.estado !== "ok") { pintar(false, SYNC.error || "No se pudo conectar"); return; }
-  if (!estado.yo) hojaQuien();
 }
 
 /* ============================ 15. VISOR ============================== */
@@ -1675,8 +1671,6 @@ function hojaGasto(id) {
   const loc = ubicacion(v, Date.now());
   const monedaLocal = (v.lugares[loc.ciudad] && v.lugares[loc.ciudad].moneda) || "EUR";
   const hoy = fechaISO(Date.now(), loc.tz);
-  const personas = v.viajeros.length ? v.viajeros : [estado.yo || "Yo"];
-  const quien = g ? g.quien : (estado.yo || personas[0]);
   const moneda = g ? g.moneda : (monedas.includes(monedaLocal) ? monedaLocal : "EUR");
 
   abrirHoja(`
@@ -1685,10 +1679,6 @@ function hojaGasto(id) {
     <div class="fila-2">
       <div class="campo"><label>Importe</label><input id="gImporte" type="number" inputmode="decimal" step="any" placeholder="0" value="${g ? esc(g.importe) : ""}"></div>
       <div class="campo"><label>Moneda</label><select id="gMoneda">${monedas.map(m => `<option ${m === moneda ? "selected" : ""}>${m}</option>`).join("")}</select></div>
-    </div>
-    <div class="campo"><label>Pagó</label>
-      <div class="segmentos" id="gQuien">${personas.map(p =>
-        `<button type="button" data-persona="${esc(p)}" aria-pressed="${p === quien}">${avatar(p, 22)} ${esc(p)}</button>`).join("")}</div>
     </div>
     <div class="fila-2">
       <div class="campo"><label>Categoría</label><select id="gCat">
@@ -1708,23 +1698,18 @@ function hojaGasto(id) {
   $("#gImporte").addEventListener("input", equiv);
   $("#gMoneda").addEventListener("change", equiv);
   equiv();
-  $("#gQuien").addEventListener("click", e => {
-    const b = e.target.closest("[data-persona]"); if (!b) return;
-    $$("#gQuien [data-persona]").forEach(x => x.setAttribute("aria-pressed", x === b));
-  });
   if (!g) setTimeout(() => { const c = $("#gConcepto"); if (c) c.focus(); }, 250);
 
   $("#gGuardar").onclick = () => {
     const imp = parseFloat($("#gImporte").value);
     if (!isFinite(imp) || imp <= 0) { $("#gImporte").focus(); return; }
     const mon = $("#gMoneda").value;
-    const sel = $("#gQuien [aria-pressed=true]");
     const nuevo = {
       id: g ? g.id : nuevoId("g"),
       concepto: $("#gConcepto").value.trim() || "Gasto",
       importe: imp, moneda: mon, eur: r2(mon === "EUR" ? imp : imp / tipoDe(mon)),
       categoria: $("#gCat").value, fecha: $("#gFecha").value || hoy,
-      quien: sel ? sel.dataset.persona : (estado.yo || ""),
+      quien: "",
       creado: g ? (g.creado || Date.now()) : Date.now()
     };
     estado.cola.push({ opId: nuevoId("o"), tipo: "gasto", hoja: v.hoja, gasto: nuevo });
@@ -1772,17 +1757,6 @@ function hojaViajes() {
       </button>`).join("")}
     <button class="btn suave" data-anadir-viaje style="margin-top:12px">${ico("mas", 18)} Añadir un viaje</button>
     <button class="btn peligro" data-cerrar-hoja style="margin-top:4px;color:var(--tinta-3)">Cerrar</button>`);
-}
-
-function hojaQuien() {
-  const v = viaje();
-  const personas = [...new Set(VIAJES.flatMap(x => x.viajeros))];
-  if (!personas.length) return;
-  abrirHoja(`
-    ${tituloHoja("¿De quién es este móvil?", "Así, al apuntar un gasto, sale ya marcado quién pagó. Se puede cambiar en cada gasto.")}
-    <div class="quien">${personas.map(p => `
-      <button data-soy="${esc(p)}" aria-pressed="${estado.yo === p}">${avatar(p, 44)}<span>${esc(p)}</span></button>`).join("")}</div>
-    <button class="btn peligro" data-cerrar-hoja style="margin-top:10px;color:var(--tinta-3)">Ahora no</button>`);
 }
 
 function enlaceInvitacion() {
@@ -1993,7 +1967,7 @@ function cambiarViaje(id) {
 
 /* --- Delegación de eventos --- */
 document.addEventListener("click", async ev => {
-  const t = ev.target.closest("[data-tab],[data-ver],[data-ciudad],[data-modo],[data-cat],[data-check],[data-modo-noche],[data-cambiar-viaje],[data-elegir-viaje],[data-nuevo-gasto],[data-editar-gasto],[data-tipo],[data-cerrar-hoja],[data-cerrar-visor],[data-borrar-doc],[data-sincronizar],[data-quien],[data-soy],[data-invitar],[data-anadir-viaje],[data-conectar],[data-conexion]");
+  const t = ev.target.closest("[data-tab],[data-ver],[data-ciudad],[data-modo],[data-cat],[data-check],[data-modo-noche],[data-cambiar-viaje],[data-elegir-viaje],[data-nuevo-gasto],[data-editar-gasto],[data-tipo],[data-cerrar-hoja],[data-cerrar-visor],[data-borrar-doc],[data-sincronizar],[data-invitar],[data-anadir-viaje],[data-conectar],[data-conexion]");
   if (!t) return;
   const d = t.dataset;
 
@@ -2016,13 +1990,10 @@ document.addEventListener("click", async ev => {
   else if (d.modoNoche !== undefined) { estado.tema = estado.tema === "noche" ? "dia" : "noche"; guardarEstado(); pintar(true); }
   else if (d.cambiarViaje !== undefined) { if (VIAJES.length) hojaViajes(); }
   else if (d.elegirViaje) { cerrarHoja(); cambiarViaje(d.elegirViaje); }
-  else if (d.nuevoGasto !== undefined) { if (!estado.yo && viaje().viajeros.length) { hojaQuien(); PENDIENTE_TRAS_QUIEN = () => hojaGasto(); } else hojaGasto(); }
+  else if (d.nuevoGasto !== undefined) hojaGasto();
   else if (d.editarGasto) hojaGasto(d.editarGasto);
   else if (d.tipo) hojaTipo(d.tipo);
-  else if (d.cerrarHoja !== undefined) {
-    cerrarHoja();
-    const f = PENDIENTE_TRAS_QUIEN; PENDIENTE_TRAS_QUIEN = null; if (f) f();
-  }
+  else if (d.cerrarHoja !== undefined) cerrarHoja();
   else if (d.cerrarVisor !== undefined) cerrarVisor();
   else if (d.borrarDoc !== undefined) {
     const id = $("#visorBorrar").dataset.doc;
@@ -2030,17 +2001,11 @@ document.addEventListener("click", async ev => {
     await DB.borrar(id); await recargarDocs(); cerrarVisor(); pintar(true);
   }
   else if (d.sincronizar !== undefined) { sincronizar().then(() => { if (SYNC.estado === "ok") toast("Actualizado"); }); pintarSync(); }
-  else if (d.quien !== undefined) hojaQuien();
-  else if (d.soy) {
-    estado.yo = d.soy; guardarEstado(); cerrarHoja(); pintar(true);
-    const f = PENDIENTE_TRAS_QUIEN; PENDIENTE_TRAS_QUIEN = null; if (f) f();
-  }
   else if (d.invitar !== undefined) invitar();
   else if (d.anadirViaje !== undefined) hojaAnadirViaje();
   else if (d.conectar !== undefined) conectar($("#cUrl").value, $("#cClave").value);
   else if (d.conexion !== undefined) hojaConexion();
 });
-let PENDIENTE_TRAS_QUIEN = null;
 
 /* Botón de borrar del visor: doble pulsación para no borrar sin querer */
 let _borrarArmado = 0;
@@ -2125,7 +2090,7 @@ window.addEventListener("offline", () => { SYNC.estado = "offline"; pintarSync()
   pintar();
   _ultimaVuelta = Date.now();
   if (estado.conexion) {
-    sincronizar().then(() => { if (m && SYNC.estado === "ok" && !estado.yo) hojaQuien(); });
+    sincronizar();
   }
 
   /* Persistencia del almacenamiento y service worker */
