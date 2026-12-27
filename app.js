@@ -958,21 +958,6 @@ function bloqueDocs(refId, titulo, textoBoton) {
   </div>`;
 }
 
-/** Bloque de comidas de un día: Desayuno / Comida / Cena / Para comer */
-function bloqueComer(d) {
-  if (!d.comidas.length) return "";
-  return `<div class="comer">${COMIDAS.map(c => {
-    const sitios = d.comidas.filter(x => x.tipo === c.k);
-    if (!sitios.length) return "";
-    return `<div class="comer-fila">
-      <div class="comer-et">${ico(c.ico, 14)}<span>${c.lb}</span></div>
-      <div class="comer-sitios">${sitios.map(s => s.maps
-        ? `<a class="sitio" href="${esc(mapsUrl(s.maps))}" target="_blank" rel="noopener">${esc(s.texto)}</a>`
-        : `<span class="sitio sin">${esc(s.texto)}</span>`).join("")}</div>
-    </div>`;
-  }).join("")}</div>`;
-}
-
 /* ============================ 8. VISTA: AHORA ========================== */
 
 function vistaAhora() {
@@ -1015,7 +1000,7 @@ function vistaAhora() {
     h += `<div class="ahora-hero">
       <div class="et">A continuación</div>
       <h3>${esc(prox.titulo)}</h3>
-      <div class="sub">${esc(prox.sub || diaSem(prox.ms, prox.tz) + " " + diaMes(prox.ms, prox.tz))}</div>
+      <div class="sub">${esc((prox.clase === "plan" ? "" : prox.sub) || diaSem(prox.ms, prox.tz) + " " + diaMes(prox.ms, prox.tz))}</div>
       <div class="cuenta"><div class="big num">${durLarga(prox.ms - ahora)}</div>
         <div class="lb">a las ${hora(prox.ms, prox.tz)} hora local</div></div>
     </div>`;
@@ -1039,9 +1024,9 @@ function vistaAhora() {
   const hoyISO = fechaISO(ahora, loc.tz);
   const dHoy = v.dias.find(d => d.fecha === hoyISO);
   const restoHoy = ev.filter(e => e.fecha === hoyISO && (e.ms > ahora || e.blando) && e !== prox);
-  if (restoHoy.length || (dHoy && dHoy.comidas.length)) {
-    h += `<div class="dia-cab hoy"><span class="pt"></span><h3>Hoy</h3><span class="ct">${esc(dHoy ? dHoy.ciudad : "")}</span></div>
-      <div class="tarjeta">${restoHoy.map(filaEvento).join("")}${dHoy ? bloqueComer(dHoy) : ""}</div>`;
+  if (dHoy && (restoHoy.length || dHoy.comidas.length)) {
+    h += `<div class="dia-cab hoy"><span class="pt"></span><h3>Hoy</h3><span class="ct">${esc(dHoy.ciudad)}</span></div>
+      <div class="tarjeta">${lineaDia(dHoy, restoHoy)}</div>`;
   }
   return h;
 }
@@ -1056,31 +1041,12 @@ function vistaVacio(v) {
 
 /* ============================ 9. VISTA: VIAJE ========================= */
 
-function filaEvento(e) {
-  const iconoN = ICO_TIPO[e.tipo] || "pin";
-  const fuerte = e.clase === "transporte";
-  const ref = e.ref || {};
-  const maps = ref.maps || (e.clase === "checkin" || e.clase === "checkout" ? (ref.nombre + ", " + ref.ciudad) : null);
-  const titulo = maps ? elMaps(e.titulo, maps) : esc(e.titulo);
-  let sub = e.sub ? esc(e.sub) : "";
-  if (e.clase === "transporte" && ref.pendiente) sub = `<b style="color:var(--ambar)">Sin reservar</b>`;
-  if (e.clase === "transporte" && ref.conexion && ref.conexion.ajustada) {
-    sub += `${sub ? " · " : ""}<b style="color:var(--ambar)">conexión de ${dur(ref.conexion.ms)}</b>`;
-  }
-  const hr = e.blando
-    ? (e.momento ? `<span class="momento">${MOMENTOS[e.momento].lb}</span>` : "")
-    : hora(e.ms, e.tz);
-  return `<div class="evento${e.clase === "checkout" || e.clase === "checkin" ? " suave" : ""}">
-    <div class="evento-ico${fuerte ? " fuerte" : ""}">${ico(iconoN, 17)}</div>
-    <div class="evento-cuerpo">
-      <div class="evento-tit">${titulo}</div>
-      ${sub ? `<div class="evento-sub">${sub}</div>` : ""}
-    </div>
-    <div class="evento-hora num">${hr}</div>
-  </div>`;
-}
-
-/* ---------- Línea de tiempo del día (pestaña Viaje) ---------- */
+/* ---------- Línea de tiempo del día ----------
+   Cada paso enseña solo lo imprescindible: la hora y qué es. Al pulsarlo se
+   abre el detalle (cómo llegar, precios, notas) con los botones de Maps y del
+   enlace. Un paso sin nada más que contar no se abre. Los abiertos se
+   recuerdan para que no se cierren solos al actualizar los datos. */
+const ABIERTOS = new Set();
 
 const esWeb = u => /^https?:\/\/\S+$/i.test(String(u || "").trim());
 
@@ -1097,49 +1063,57 @@ function horaLinea(e) {
   return e.momento ? `<span class="lt-h m">${esc(MOMENTOS[e.momento].lb)}</span>` : `<span class="lt-h"></span>`;
 }
 
+const botonMaps = (consulta, texto) => consulta
+  ? `<a class="lt-enlace" href="${esc(mapsUrl(consulta))}" target="_blank" rel="noopener">${ico("pin", 13)}${esc(texto || "Abrir en Maps")}</a>` : "";
+
+/** Una nota de la hoja: cada trozo entre « · » (o cada línea), en su renglón. */
+function listaNota(nota) {
+  const t = String(nota || "").split(/\s+·\s+|\n+/).map(x => x.trim()).filter(Boolean);
+  return t.length ? `<ul class="lt-lista">${t.map(x => `<li>${realzarDoc(mayus(x))}</li>`).join("")}</ul>` : "";
+}
+
+/** Un paso: la fila que se ve siempre y, si hay algo más, lo que se abre. */
+function paso({ clave, clase, hora: hr, icono, titulo, aviso, detalle }) {
+  const fila = `${hr}<span class="lt-ico">${ico(icono, 15)}</span>
+    <span class="lt-cuerpo"><span class="lt-tit">${esc(titulo)}</span>${aviso ? `<span class="lt-aviso">${aviso}</span>` : ""}</span>`;
+  if (!detalle) return `<div class="lt-paso${clase}"><div class="lt-fila">${fila}</div></div>`;
+  return `<details class="lt-paso${clase}" data-paso="${esc(clave)}"${ABIERTOS.has(clave) ? " open" : ""}>
+    <summary class="lt-fila">${fila}<span class="lt-flecha">${ico("abajo", 16)}</span></summary>
+    <div class="lt-det">${detalle}</div>
+  </details>`;
+}
+
 function pasoLinea(e) {
   const ref = e.ref || {};
   const hotel = e.clase === "checkin" || e.clase === "checkout";
-  const clase = e.clase === "transporte" ? " mover" : hotel ? " hotel" : "";
-  const maps = ref.maps || (hotel ? (ref.nombre + ", " + ref.ciudad) : null);
-  let sub = e.sub ? esc(e.sub) : "";
-  if (e.clase === "transporte" && ref.pendiente) sub = `<b style="color:var(--ambar)">Sin reservar</b>`;
-  if (e.clase === "transporte" && ref.conexion && ref.conexion.ajustada) {
-    sub += `${sub ? " · " : ""}<b style="color:var(--ambar)">conexión de ${dur(ref.conexion.ms)}</b>`;
+  let aviso = "", detalle = "";
+  if (e.clase === "transporte") {
+    if (ref.pendiente) aviso = "Sin reservar";
+    else if (ref.conexion && ref.conexion.ajustada) aviso = `Conexión de ${dur(ref.conexion.ms)}`;
+    const lado = (x, ms, tz) => [hora(ms, tz), x.aeropuerto, x.terminal].filter(Boolean).join(", ");
+    detalle = listaNota([e.sub, ref.localizador ? "Localizador " + ref.localizador : null,
+      "Salida: " + lado(ref.desde, ref.sal, ref.tzO), "Llegada: " + lado(ref.hasta, ref.lle, ref.tzD)].concat(ref.notas || []).filter(Boolean).join("\n")) +
+      `<div class="lt-botones"><button class="lt-enlace" data-tab="transportes">${ico("ruta", 13)}Ver en Transportes</button></div>`;
+  } else {
+    const botones = botonMaps(hotel ? ref.maps || (ref.nombre + ", " + ref.ciudad) : ref.maps) + (e.clase === "plan" ? botonEnlace(ref) : "");
+    detalle = listaNota(e.sub) + (botones ? `<div class="lt-botones">${botones}</div>` : "");
   }
-  /* Los trayectos de la hoja de Itinerario (barco, tren, bus) llevan su nota
-     en una ficha destacada: suele ser lo que hay que mirar en el momento. */
-  const ficha = e.clase === "plan" && (e.tipo === "barco" || e.tipo === "tren" || e.tipo === "bus") && e.sub;
-  return `<div class="lt-paso${clase}">
-    ${horaLinea(e)}
-    <span class="lt-ico">${ico(ICO_TIPO[e.tipo] || "pin", 15)}</span>
-    <div class="lt-cuerpo">
-      <div class="lt-tit">${maps ? elMaps(e.titulo, maps) : esc(e.titulo)}</div>
-      ${ficha ? `<div class="lt-ficha">${sub}</div>` : sub ? `<div class="lt-sub">${sub}</div>` : ""}
-      ${e.clase === "plan" ? botonEnlace(ref) : ""}
-    </div>
-  </div>`;
+  return paso({ clave: [e.fecha, e.clase, e.titulo].join("|"), clase: e.clase === "transporte" ? " mover" : hotel ? " hotel" : "",
+    hora: horaLinea(e), icono: ICO_TIPO[e.tipo] || "pin", titulo: e.titulo, aviso, detalle });
 }
 
 /** Una comida del día: un sitio, o varias opciones para elegir. */
-function pasoComida(c, sitios, tz) {
-  const primero = sitios[0];
-  const e = { ms: primero._ms, blando: primero._blando, tz,
+function pasoComida(c, sitios, d) {
+  const primero = sitios[0], varios = sitios.length > 1;
+  const e = { ms: primero._ms, blando: primero._blando, tz: d.tz,
               momento: !primero.hora && MOMENTOS[primero.momento] ? primero.momento : null };
-  const notas = [...new Set(sitios.map(s => s.nota).filter(Boolean))];
-  const titulo = sitios.length > 1 ? `${c.lb} · elige una` : `${c.lb} · ${elMaps(primero.texto, primero.maps)}`;
-  return `<div class="lt-paso lt-comer">
-    ${horaLinea(e)}
-    <span class="lt-ico">${ico(c.ico, 15)}</span>
-    <div class="lt-cuerpo">
-      <div class="lt-tit">${titulo}</div>
-      ${notas.length ? `<div class="lt-sub">${notas.map(esc).join(" · ")}</div>` : ""}
-      ${sitios.length > 1 ? `<div class="lt-opciones">${sitios.map(s => s.maps
-        ? `<a class="sitio" href="${esc(mapsUrl(s.maps))}" target="_blank" rel="noopener">${esc(s.texto)}</a>`
-        : `<span class="sitio sin">${esc(s.texto)}</span>`).join("")}</div>` : ""}
-      ${sitios.map(botonEnlace).join("")}
-    </div>
-  </div>`;
+  const detalle = sitios.map(s => {
+    const b = botonMaps(s.maps, varios ? s.texto : "") + botonEnlace(s);
+    const dentro = (varios && !s.maps ? `<div class="lt-lead">${esc(s.texto)}</div>` : "") + (b ? `<div class="lt-botones">${b}</div>` : "") + listaNota(s.nota);
+    return varios ? `<div class="lt-opcion">${dentro}</div>` : listaNota(s.nota) + (b ? `<div class="lt-botones">${b}</div>` : "");
+  }).join("");
+  return paso({ clave: [d.fecha, c.k].join("|"), clase: " lt-comer", hora: horaLinea(e), icono: c.ico,
+    titulo: varios ? `${c.lb} · ${sitios.length} opciones` : `${c.lb} · ${primero.texto}`, detalle });
 }
 
 /** Todo el día en un solo raíl: planes, trayectos, hoteles y comidas. */
@@ -1154,7 +1128,7 @@ function lineaDia(d, evDia) {
     : { ms: e.ms, orden: e.orden || 0, html: pasoLinea(e) });
   COMIDAS.forEach(c => {
     const sitios = d.comidas.filter(x => x.tipo === c.k).sort((a, b) => a._i - b._i);
-    if (sitios.length) pasos.push({ ms: sitios[0]._ms, orden: sitios[0]._i, html: pasoComida(c, sitios, d.tz) });
+    if (sitios.length) pasos.push({ ms: sitios[0]._ms, orden: sitios[0]._i, html: pasoComida(c, sitios, d) });
   });
   pasos.sort((a, b) => a.ms - b.ms || a.orden - b.orden);
   return `<div class="lt">${pasos.map(p => p.html).join("")}</div>`;
@@ -1220,31 +1194,14 @@ function urlRuta(puntos) {
   return u;
 }
 
-/* ---------- Texto del documento de itinerario ----------
-   El servidor trocea el Google Doc por «Día N:». Aquí cada trozo va a su día
-   (por el número del mes, que en un viaje de menos de un mes no se repite) y
-   las notas de una ciudad salen en el primer día que se pasa en ella. */
+/* ---------- Notas de cada ciudad ----------
+   Del Google Doc del itinerario la app solo enseña lo que hay bajo el título
+   de una ciudad (BANGKOK, CHIANG MAI…) fuera de los días: sale plegado en el
+   primer día que se pasa en ella. Lo de cada día ya está en sus pasos. */
 const normCiudad = c => String(c || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
-/* --- El texto del documento, troceado para leerlo de un vistazo ---
-   Cada frase es un paso con su icono; lo que va tras un punto y coma baja a
-   una línea propia; los paréntesis van más suaves y las horas y los precios,
-   resaltados. El documento se escribe igual que siempre, en párrafos. */
-const DOC_ICONOS = [
-  ["cafe", /\bdesayuno\b/], ["comida", /\b(comida|comer)\b/], ["luna", /\bcena(r)?\b/],
-  ["avion", /\b(vuelo|llegada a las|aeropuerto)\b/], ["barco", /\bbarco\b/], ["bus", /\bbus\b/],
-  ["tren", /\b(bts|mrt|lrt|tren|metro)\b/], ["coche", /\b(bolt|grab|taxi|songthaew|traslado)\b/],
-  ["casa", /\b(check-?in|check-?out|hotel|entrada es|ascensor)\b/], ["cartera", /\b(dinero|precio)\b/],
-  ["ticket", /\b(masaje|excursi[oó]n|reservar|spa)\b/], ["compras", /\b(compras|mercados?|mercadillo|walking street|bazaar|pavilion)\b/],
-  ["templo", /\b(wat|templos?|buddha|caves)\b/], ["playa", /\b(playa|beach|piscina)\b/],
-  ["alerta", /\bojo\b/], ["rayo", /\besim\b/], ["reloj", /\b(tarjeta de llegada|tdac)\b/], ["pin", /\b(andando|paseo|parque|puente|plaza)\b/]
-];
-/** El icono de lo primero que se nombra en la frase. */
-function iconoDoc(frase) {
-  const t = frase.toLowerCase();
-  let mejor = null, pos = Infinity;
-  DOC_ICONOS.forEach(([ic, re]) => { const m = re.exec(t); if (m && m.index < pos) { pos = m.index; mejor = ic; } });
-  return mejor;
-}
+/* --- Texto con aire ---
+   Los paréntesis van más suaves y las horas y los precios, resaltados. Lo usan
+   el detalle de cada paso y las notas de cada ciudad. */
 /** Parte un texto por un signo, sin entrar en los paréntesis ni en «Mr. Kom». */
 function partirDoc(t, signo) {
   const out = [];
@@ -1277,12 +1234,6 @@ function fraseDoc(t) {
   return `<div>${titulo ? `<span class="doc-lead">${realzarDoc(titulo)}</span>` : ""}${realzarDoc(cab.slice(titulo.length))}</div>` +
     resto.map(r => `<div class="doc-mas">${realzarDoc(mayus(r))}</div>`).join("");
 }
-function pasosDoc(lineas) {
-  return `<ul class="doc-pasos">${lineas.flatMap(l => partirDoc(l, ".")).map(f => {
-    const ic = iconoDoc(f);
-    return `<li><span class="doc-ico${ic ? "" : " punto"}">${ic ? ico(ic, 13) : ""}</span><div>${fraseDoc(mayus(f))}</div></li>`;
-  }).join("")}</ul>`;
-}
 /** Las notas de una ciudad: una ficha por línea, y los «Mercados:» de título. */
 function notasDoc(lineas) {
   return lineas.map(l => /^[^.]{1,40}:$/.test(l) ? `<h4>${esc(l.slice(0, -1))}</h4>`
@@ -1292,15 +1243,9 @@ function notasDoc(lineas) {
 function bloqueDocumento(v, d) {
   const doc = v.documento;
   if (!doc) return "";
-  const n = +d.fecha.slice(8, 10);
-  const delDia = (doc.dias || []).filter(x => x.dia === n && (v.dias.find(y => +y.fecha.slice(8, 10) === n) === d));
   const primeroCiudad = v.dias.find(y => normCiudad(y.ciudad) === normCiudad(d.ciudad)) === d;
   const notas = primeroCiudad ? (doc.notas || []).filter(x => normCiudad(x.ciudad) === normCiudad(d.ciudad)) : [];
   let h = "";
-  delDia.forEach(x => {
-    h += `<details class="doc-dia"><summary>${ico("calendario", 15)}<span>Del itinerario completo</span></summary>
-      <div class="doc-txt">${pasosDoc(x.texto)}</div></details>`;
-  });
   notas.forEach(x => {
     const t = x.texto.filter(l => !/^a tener en cuenta:?$/i.test(l));
     if (!t.length) return;
@@ -2334,6 +2279,12 @@ function confirmarBorrado(id) {
   setTimeout(() => b.classList.remove("armado"), 3000);
   return false;
 }
+
+/* Pasos del día abiertos (el evento toggle no burbujea: se escucha al bajar) */
+document.addEventListener("toggle", ev => {
+  const k = ev.target.dataset && ev.target.dataset.paso;
+  if (k) ABIERTOS[ev.target.open ? "add" : "delete"](k);
+}, true);
 
 /* Subida de archivos */
 document.addEventListener("change", async ev => {

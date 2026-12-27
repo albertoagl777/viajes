@@ -82,18 +82,18 @@ Una fila por cosa. Las columnas que importan:
 - **Fecha vacía**: sale en *Ideas sin fecha*.
 - **Ciudad**: opcional. Si no la pones, la app la deduce del hotel donde dormís.
 - **Buscar en Maps**: el nombre del sitio. Si Maps enseña una lista en vez del sitio, pon detrás una barra y su *place ID* de Google: `Small thai restaurant | ChIJITkGioslUDAR8XJjM_0i_vY`. Con el ID, el enlace y la Ruta del día van al sitio exacto. Vale también en `📱 Alojamientos`.
-- **Enlace**: opcional. Una dirección web (`https://…`) pegada tal cual: sale como botón debajo del plan. En barco, tren o bus el botón dice *Ver horario*.
-- **Barco, tren o bus con Nota**: la nota sale en una ficha destacada dentro del día.
+- **Enlace**: opcional. Una dirección web (`https://…`) pegada tal cual: sale como botón dentro del detalle. En barco, tren o bus el botón dice *Ver horario*.
+- **Nota**: es el detalle que se abre al pulsar el paso (cómo llegar, precios, avisos). Separa las cosas con ` · ` y cada una sale en su línea.
 
 ### La pestaña *Viaje*
 
-Cada día empieza con una portada: número de día, fecha, ciudad y una foto real de la ciudad (de Unsplash; si no hay foto para esa ciudad o no carga, sale un dibujo) y sigue con una línea de tiempo: planes, comidas, trayectos y hoteles en el orden en que van a pasar. Las comidas con varias filas del mismo tipo salen juntas como *elige una*. La entrada al hotel va siempre al final del día.
+Cada día empieza con una portada: número de día, fecha, ciudad y una foto real de la ciudad (de Unsplash; si no hay foto para esa ciudad o no carga, sale un dibujo) y sigue con una línea de tiempo: planes, comidas, trayectos y hoteles en el orden en que van a pasar. De cada paso se ve solo la hora y qué es; **al pulsarlo se abre el detalle**, con el botón de Maps. Las comidas con varias filas del mismo tipo salen juntas (*Cena · 3 opciones*). La entrada al hotel va siempre al final del día.
 
 Arriba, en la cabecera, una línea fina con las ciudades del viaje y un punto en el día de hoy (antes de salir dice cuántos días faltan).
 
 Debajo de cada día, **Ruta del día en Google Maps**: sale del hotel donde habéis dormido, pasa por todo lo que tenga *Buscar en Maps* y acaba en el hotel de esa noche. Los días que cambiáis de ciudad salen dos botones, uno por ciudad (*Ruta · Bangkok*, *Ruta · Chiang Mai*): cada fila cuenta en la ciudad de su columna *Ciudad*. Las islas (si en *Buscar en Maps* pone isla, island o koh) no entran, porque se llega en barco. Las comidas con varias opciones tampoco. Si hay más de 9 paradas, salen varios botones.
 
-Si en `📱 Viaje › Itinerario completo` pones el enlace de un **Google Doc**, la app enseña dentro de cada día su texto: cada párrafo que empiece por «Día 14:» va al día 14 (desplegable *Del itinerario completo*). Los títulos de ciudad en MAYÚSCULAS (BANGKOK, CHIANG MAI) separan las ciudades, y lo que escribas bajo una ciudad fuera de un día sale como *A tener en cuenta* en el primer día que paséis allí. Se actualiza solo al editar el documento. La app enseña cada frase como un paso, con su icono: para que se lea bien, escribe **una frase por cosa** (Desayuno en… . BTS a… . Comida en…). Lo que va tras un punto y coma baja a otra línea, y lo que va entre paréntesis sale más suave.
+Si en `📱 Viaje › Itinerario completo` pones el enlace de un **Google Doc**, la app enseña lo que haya bajo el título de cada ciudad (en MAYÚSCULAS: BANGKOK, CHIANG MAI) como *A tener en cuenta*, en el primer día que paséis allí. Los párrafos «Día 14:» del documento ya no salen: lo de cada día está en sus pasos, que vienen de `📱 Itinerario`.
 
 ---
 
