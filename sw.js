@@ -7,7 +7,7 @@
    app.css, index.html…) sube el número de VERSION.
    =========================================================================== */
 
-const VERSION = "v17";
+const VERSION = "v18";
 const CACHE = "misviajes-" + VERSION;
 
 const ARCHIVOS = [
@@ -26,7 +26,10 @@ const ARCHIVOS = [
 self.addEventListener("install", e => {
   e.waitUntil(
     caches.open(CACHE)
-      .then(c => Promise.allSettled(ARCHIVOS.map(u => c.add(u))))
+      // "reload": se piden a la web de verdad. Sin esto el navegador podía
+      // dar su copia de hace unos minutos y la versión nueva se guardaba
+      // con archivos de la anterior.
+      .then(c => Promise.allSettled(ARCHIVOS.map(u => c.add(new Request(u, { cache: "reload" })))))
       .then(() => self.skipWaiting())
   );
 });
@@ -58,7 +61,8 @@ self.addEventListener("fetch", e => {
 
   e.respondWith(
     caches.match(req, { ignoreSearch: true }).then(guardada => {
-      const red = fetch(req).then(resp => {
+      // "no-cache": pregunta siempre a la web si el archivo ha cambiado
+      const red = fetch(req.mode === "navigate" ? req.url : req, { cache: "no-cache" }).then(resp => {
         if (resp && resp.status === 200 && resp.type === "basic") {
           const copia = resp.clone();
           caches.open(CACHE).then(c => c.put(req, copia));

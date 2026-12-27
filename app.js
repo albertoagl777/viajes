@@ -2260,7 +2260,7 @@ document.addEventListener("click", async ev => {
     else if (navigator.onLine === false) toast("Hace falta conexión para bajarlo");
     else { toast("Bajando el documento…"); docsNube(); }
   }
-  else if (d.sincronizar !== undefined) { sincronizar().then(() => { if (SYNC.estado === "ok") toast("Actualizado"); }); pintarSync(); }
+  else if (d.sincronizar !== undefined) { buscarVersion(); sincronizar().then(() => { if (SYNC.estado === "ok") toast("Actualizado"); }); pintarSync(); }
   else if (d.invitar !== undefined) invitar();
   else if (d.anadirViaje !== undefined) hojaAnadirViaje();
   else if (d.conectar !== undefined) conectar($("#cUrl").value, $("#cClave").value);
@@ -2330,10 +2330,12 @@ document.addEventListener("input", ev => {
 setInterval(() => { if ($("#visor").dataset.abierto !== "1") pintarCabecera(); }, 20000);
 
 /* Al volver a la app o recuperar la conexión: actualizar */
-let _ultimaVuelta = 0;
+let _ultimaVuelta = 0, _swReg = null;
+/** ¿Hay una versión nueva de la app? Si la hay, se instala y recarga sola. */
+function buscarVersion() { if (_swReg) _swReg.update().catch(() => {}); }
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && Date.now() - _ultimaVuelta > 60000) {
-    _ultimaVuelta = Date.now(); sincronizar();
+    _ultimaVuelta = Date.now(); sincronizar(); buscarVersion();
   }
 });
 window.addEventListener("online", () => sincronizar());
@@ -2372,6 +2374,7 @@ window.addEventListener("offline", () => { SYNC.estado = "offline"; pintarSync()
     navigator.serviceWorker.addEventListener("controllerchange", () => {
       if (habia && !recargando && $("#hoja").dataset.abierto !== "1") { recargando = true; location.reload(); }
     });
-    navigator.serviceWorker.register("sw.js").catch(e => console.warn("SW:", e));
+    navigator.serviceWorker.register("sw.js", { updateViaCache: "none" })
+      .then(r => { _swReg = r; }).catch(e => console.warn("SW:", e));
   }
 })();
