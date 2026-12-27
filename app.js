@@ -908,38 +908,6 @@ function ubicacion(v, ahora) {
   return { ciudad, tz: tzDe(v, ciudad) };
 }
 
-/** Lo que queda por hacer antes de salir (o durante el viaje). */
-function pendientes(v, ahora) {
-  const hoy = fechaISO(ahora, v.casa.tz);
-  const empezado = ahora >= v._inicioMs;
-  const L = [];
-  v._trans.forEach(t => {
-    if (t.pendiente && t.lle > ahora)
-      L.push({ ico: "alerta", tit: `Sin reservar: ${t.desde.ciudad} → ${t.hasta.ciudad}`, sub: `${modoDe(t).nombre} del ${diaMes(t.sal, t.tzO)}`, tab: "transportes" });
-  });
-  v._nochesSinCama.forEach(n => {
-    if (n.fecha >= hoy) L.push({ ico: "casa", tit: `Sin alojamiento la noche del ${fechaCorta(n.fecha)}`, sub: n.ciudad, tab: "camas" });
-  });
-  v._camas.forEach(a => {
-    if ((a.pagado === false || a.pagado === "parte") && a.outMs > ahora)
-      L.push({ ico: "cartera", tit: `${a.pagado === "parte" ? "Pagado solo en parte" : "Sin pagar"}: ${a.nombre}`, sub: `${fechaCorta(a.entrada)} · ${a.ciudad}`, tab: "camas" });
-  });
-  v.gastos.forEach(g => {
-    if (!g.pagado && (!g.fecha || g.fecha >= hoy))
-      L.push({ ico: "cartera", tit: `Por pagar: ${g.detalle}`, sub: [g.precio !== null ? eur(g.precio) : null, g.fecha ? fechaCorta(g.fecha) : null].filter(Boolean).join(" · "), tab: "dinero" });
-  });
-  if (!empezado) {
-    v.emergencia.forEach(e => {
-      if (!e.valor && !e.tel) L.push({ ico: "telefono", tit: `Falta el dato: ${e.titulo}`, sub: "Pestaña 📱 Emergencia de la hoja", tab: "mas" });
-    });
-    v.monedas.forEach(m => {
-      if (!m.porEuro && estado.tipos[v.id + "::" + m.codigo] === undefined)
-        L.push({ ico: "cartera", tit: `Falta el tipo de cambio de ${m.codigo}`, sub: "Pestaña 📱 Lugares, columna «1 € =»", tab: "dinero" });
-    });
-  }
-  return L;
-}
-
 /* ============================ 7. FRAGMENTOS REUTILIZABLES ============== */
 
 function elMaps(texto, consulta, clase) {
@@ -1007,22 +975,6 @@ function bloqueComer(d) {
 
 /* ============================ 8. VISTA: AHORA ========================== */
 
-function tarjetaPendientes(v, ahora) {
-  const L = pendientes(v, ahora);
-  const antes = ahora < v._inicioMs;
-  if (!L.length) {
-    return antes && !v._vacio ? `<div class="listo">${ico("hecho", 18)}<div><b>Todo listo para salir.</b> Nada sin reservar ni sin pagar.</div></div>` : "";
-  }
-  return `<div class="tarjeta pend">
-    <div class="pend-cab">${ico("alerta", 16)}<span>${antes ? "Antes de salir" : "Pendiente"}</span><b class="num">${L.length}</b></div>
-    ${L.map(p => `<button class="pend-fila" data-tab="${p.tab}">
-      <span class="pend-ico">${ico(p.ico, 16)}</span>
-      <span class="pend-tx"><span class="t">${esc(p.tit)}</span>${p.sub ? `<span class="s">${esc(p.sub)}</span>` : ""}</span>
-      <span class="pend-fl">${ico("derecha", 16)}</span>
-    </button>`).join("")}
-  </div>`;
-}
-
 function vistaAhora() {
   const v = viaje(), ahora = Date.now();
   if (v._vacio) return vistaVacio(v);
@@ -1068,9 +1020,6 @@ function vistaAhora() {
         <div class="lb">a las ${hora(prox.ms, prox.tz)} hora local</div></div>
     </div>`;
   }
-
-  /* --- Lo que falta --- */
-  h += tarjetaPendientes(v, ahora);
 
   /* --- Mini fichas --- */
   h += `<div class="mini-grid">

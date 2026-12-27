@@ -95,18 +95,6 @@ Debajo de cada día, **Ruta del día en Google Maps**: sale del hotel donde hab�
 
 Si en `📱 Viaje › Itinerario completo` pones el enlace de un **Google Doc**, la app enseña dentro de cada día su texto: cada párrafo que empiece por «Día 14:» va al día 14 (desplegable *Del itinerario completo*). Los títulos de ciudad en MAYÚSCULAS (BANGKOK, CHIANG MAI) separan las ciudades, y lo que escribas bajo una ciudad fuera de un día sale como *A tener en cuenta* en el primer día que paséis allí. Se actualiza solo al editar el documento.
 
-### "Antes de salir"
-
-En la pestaña *Ahora* sale una lista con lo que falta. La app la saca sola de la hoja:
-
-- trayectos con *Reservado = NO*
-- noches sin alojamiento (las que pasáis volando no cuentan)
-- hoteles con *Pagado = NO* o *PARTE*
-- filas de **Precios** con *Pagado = NO*
-- datos de emergencia vacíos y monedas sin tipo de cambio
-
-Cuando lo arreglas en la hoja, desaparece de la lista.
-
 ---
 
 ## 3. Meter un viaje nuevo

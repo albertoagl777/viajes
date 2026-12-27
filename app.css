@@ -359,7 +359,7 @@ nav.tabs .lb { font-size: 10px; font-weight: 700; letter-spacing: -.01em; }
 }
 
 /* ===========================================================================
-   v5 · datos desde Drive, gastos compartidos, momentos, comidas, pendientes
+   v5 · datos desde Drive, gastos compartidos, momentos, comidas
    =========================================================================== */
 
 [data-paleta="arena"]  { --acento:#8A4B2A; --acento-2:#2F6F73; --acento-luz:#F5ECE4; }
@@ -384,31 +384,6 @@ nav.tabs .lb { font-size: 10px; font-weight: 700; letter-spacing: -.01em; }
 .gira-lento { animation: gira 3s linear infinite; display: inline-block; }
 @keyframes gira { to { transform: rotate(360deg); } }
 @media (prefers-reduced-motion: reduce) { .gira, .gira-lento { animation: none; } }
-
-/* --- Antes de salir --- */
-.pend { border-color: color-mix(in srgb, var(--ambar) 35%, var(--borde)); }
-.pend-cab {
-  display: flex; align-items: center; gap: 8px; padding: 11px 14px;
-  background: var(--ambar-luz); color: var(--ambar);
-  font-size: 12px; font-weight: 800; text-transform: uppercase; letter-spacing: .08em;
-}
-.pend-cab span { flex: 1; }
-.pend-cab b { font-size: 13px; background: var(--ambar); color: #fff; border-radius: 999px; padding: 1px 8px; letter-spacing: 0; }
-[data-tema="noche"] .pend-cab b { color: #12161A; }
-.pend-fila {
-  display: flex; align-items: center; gap: 11px; width: 100%; text-align: left;
-  padding: 11px 14px; border-top: 1px solid var(--borde-2); min-height: 52px;
-}
-.pend-fila:active { background: var(--borde-2); }
-.pend-ico { width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; flex: 0 0 auto; background: var(--ambar-luz); color: var(--ambar); }
-.pend-tx { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.pend-tx .t { font-size: 14px; font-weight: 700; line-height: 1.3; }
-.pend-tx .s { font-size: 12px; color: var(--tinta-3); }
-.pend-fl { color: var(--tinta-3); display: flex; }
-.listo {
-  display: flex; gap: 10px; align-items: center; padding: 12px 14px; margin-bottom: 14px;
-  border-radius: var(--radio-s); background: var(--verde-luz); color: var(--verde); font-size: 13.5px;
-}
 
 /* --- Itinerario: momento del día y bloque de comidas --- */
 .evento.suave .evento-tit { font-weight: 600; color: var(--tinta-2); }
