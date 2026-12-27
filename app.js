@@ -1225,6 +1225,70 @@ function urlRuta(puntos) {
    (por el número del mes, que en un viaje de menos de un mes no se repite) y
    las notas de una ciudad salen en el primer día que se pasa en ella. */
 const normCiudad = c => String(c || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim();
+/* --- El texto del documento, troceado para leerlo de un vistazo ---
+   Cada frase es un paso con su icono; lo que va tras un punto y coma baja a
+   una línea propia; los paréntesis van más suaves y las horas y los precios,
+   resaltados. El documento se escribe igual que siempre, en párrafos. */
+const DOC_ICONOS = [
+  ["cafe", /\bdesayuno\b/], ["comida", /\b(comida|comer)\b/], ["luna", /\bcena(r)?\b/],
+  ["avion", /\b(vuelo|llegada a las|aeropuerto)\b/], ["barco", /\bbarco\b/], ["bus", /\bbus\b/],
+  ["tren", /\b(bts|mrt|lrt|tren|metro)\b/], ["coche", /\b(bolt|grab|taxi|songthaew|traslado)\b/],
+  ["casa", /\b(check-?in|check-?out|hotel|entrada es|ascensor)\b/], ["cartera", /\b(dinero|precio)\b/],
+  ["ticket", /\b(masaje|excursi[oó]n|reservar|spa)\b/], ["compras", /\b(compras|mercados?|mercadillo|walking street|bazaar|pavilion)\b/],
+  ["templo", /\b(wat|templos?|buddha|caves)\b/], ["playa", /\b(playa|beach|piscina)\b/],
+  ["alerta", /\bojo\b/], ["rayo", /\besim\b/], ["reloj", /\b(tarjeta de llegada|tdac)\b/], ["pin", /\b(andando|paseo|parque|puente|plaza)\b/]
+];
+/** El icono de lo primero que se nombra en la frase. */
+function iconoDoc(frase) {
+  const t = frase.toLowerCase();
+  let mejor = null, pos = Infinity;
+  DOC_ICONOS.forEach(([ic, re]) => { const m = re.exec(t); if (m && m.index < pos) { pos = m.index; mejor = ic; } });
+  return mejor;
+}
+/** Parte un texto por un signo, sin entrar en los paréntesis ni en «Mr. Kom». */
+function partirDoc(t, signo) {
+  const out = [];
+  let prof = 0, ini = 0;
+  for (let i = 0; i < t.length; i++) {
+    if (t[i] === "(") prof++;
+    else if (t[i] === ")") prof = Math.max(0, prof - 1);
+    else if (!prof && signo.includes(t[i]) && /\s/.test(t[i + 1] || "")) {
+      if (t[i] === "." && (/\b(mr|mrs|dr|st|rd|aprox)$/i.test(t.slice(ini, i)) || !/^\s+["“«¿¡(]?[A-ZÁÉÍÓÚÑ0-9]/.test(t.slice(i + 1)))) continue;
+      out.push(t.slice(ini, i)); ini = i + 1;
+    }
+  }
+  out.push(t.slice(ini));
+  return out.map(x => x.trim().replace(/[.,;]$/, "")).filter(Boolean);
+}
+const mayus = t => t.charAt(0).toUpperCase() + t.slice(1);
+/** Paréntesis más suaves; horas y precios resaltados. */
+function realzarDoc(t) {
+  return esc(t)
+    .replace(/\([^()]*\)/g, m => `<span class="doc-par">${m}</span>`)
+    .replace(/\b\d{1,2}:\d{2}(?:\s?[-–]\s?\d{1,2}:\d{2})?\b|\b\d[\d.,]*(?:\s?[-–]\s?\d[\d.,]*)?\s?(?:THB|RM|฿|€)/g, m => `<b class="num">${m}</b>`);
+}
+/** Una frase: lo principal en negrita y el resto normal. */
+function fraseDoc(t) {
+  const [cab, ...resto] = partirDoc(t, ";");
+  let corte = -1;
+  for (let i = 0; i < cab.length && corte < 0; i++) if (cab[i] === "(" || (/[:,]/.test(cab[i]) && !/\d/.test(cab[i + 1] || ""))) corte = i;
+  if (corte < 0 && cab.length <= 58) corte = cab.length;
+  const titulo = corte > 0 && corte <= 58 ? cab.slice(0, corte) : "";
+  return `<div>${titulo ? `<span class="doc-lead">${realzarDoc(titulo)}</span>` : ""}${realzarDoc(cab.slice(titulo.length))}</div>` +
+    resto.map(r => `<div class="doc-mas">${realzarDoc(mayus(r))}</div>`).join("");
+}
+function pasosDoc(lineas) {
+  return `<ul class="doc-pasos">${lineas.flatMap(l => partirDoc(l, ".")).map(f => {
+    const ic = iconoDoc(f);
+    return `<li><span class="doc-ico${ic ? "" : " punto"}">${ic ? ico(ic, 13) : ""}</span><div>${fraseDoc(mayus(f))}</div></li>`;
+  }).join("")}</ul>`;
+}
+/** Las notas de una ciudad: una ficha por línea, y los «Mercados:» de título. */
+function notasDoc(lineas) {
+  return lineas.map(l => /^[^.]{1,40}:$/.test(l) ? `<h4>${esc(l.slice(0, -1))}</h4>`
+    : (([a, ...b]) => `<div class="doc-nota">${fraseDoc(a)}${b.map(x => `<div class="doc-mas">${realzarDoc(x)}</div>`).join("")}</div>`)(partirDoc(l, "."))).join("");
+}
+
 function bloqueDocumento(v, d) {
   const doc = v.documento;
   if (!doc) return "";
@@ -1232,17 +1296,16 @@ function bloqueDocumento(v, d) {
   const delDia = (doc.dias || []).filter(x => x.dia === n && (v.dias.find(y => +y.fecha.slice(8, 10) === n) === d));
   const primeroCiudad = v.dias.find(y => normCiudad(y.ciudad) === normCiudad(d.ciudad)) === d;
   const notas = primeroCiudad ? (doc.notas || []).filter(x => normCiudad(x.ciudad) === normCiudad(d.ciudad)) : [];
-  const parrafos = t => t.map(l => `<p>${esc(l)}</p>`).join("");
   let h = "";
   delDia.forEach(x => {
     h += `<details class="doc-dia"><summary>${ico("calendario", 15)}<span>Del itinerario completo</span></summary>
-      <div class="doc-txt">${parrafos(x.texto)}</div></details>`;
+      <div class="doc-txt">${pasosDoc(x.texto)}</div></details>`;
   });
   notas.forEach(x => {
     const t = x.texto.filter(l => !/^a tener en cuenta:?$/i.test(l));
     if (!t.length) return;
     h += `<details class="doc-dia"><summary>${ico("info", 15)}<span>A tener en cuenta en ${esc(x.ciudad)}</span></summary>
-      <div class="doc-txt">${parrafos(t)}</div></details>`;
+      <div class="doc-txt">${notasDoc(t)}</div></details>`;
   });
   return h;
 }

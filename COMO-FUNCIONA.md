@@ -93,7 +93,7 @@ Arriba, en la cabecera, una línea fina con las ciudades del viaje y un punto en
 
 Debajo de cada día, **Ruta del día en Google Maps**: sale del hotel donde habéis dormido, pasa por todo lo que tenga *Buscar en Maps* y acaba en el hotel de esa noche. Los días que cambiáis de ciudad salen dos botones, uno por ciudad (*Ruta · Bangkok*, *Ruta · Chiang Mai*): cada fila cuenta en la ciudad de su columna *Ciudad*. Las islas (si en *Buscar en Maps* pone isla, island o koh) no entran, porque se llega en barco. Las comidas con varias opciones tampoco. Si hay más de 9 paradas, salen varios botones.
 
-Si en `📱 Viaje › Itinerario completo` pones el enlace de un **Google Doc**, la app enseña dentro de cada día su texto: cada párrafo que empiece por «Día 14:» va al día 14 (desplegable *Del itinerario completo*). Los títulos de ciudad en MAYÚSCULAS (BANGKOK, CHIANG MAI) separan las ciudades, y lo que escribas bajo una ciudad fuera de un día sale como *A tener en cuenta* en el primer día que paséis allí. Se actualiza solo al editar el documento.
+Si en `📱 Viaje › Itinerario completo` pones el enlace de un **Google Doc**, la app enseña dentro de cada día su texto: cada párrafo que empiece por «Día 14:» va al día 14 (desplegable *Del itinerario completo*). Los títulos de ciudad en MAYÚSCULAS (BANGKOK, CHIANG MAI) separan las ciudades, y lo que escribas bajo una ciudad fuera de un día sale como *A tener en cuenta* en el primer día que paséis allí. Se actualiza solo al editar el documento. La app enseña cada frase como un paso, con su icono: para que se lea bien, escribe **una frase por cosa** (Desayuno en… . BTS a… . Comida en…). Lo que va tras un punto y coma baja a otra línea, y lo que va entre paréntesis sale más suave.
 
 ---
 
