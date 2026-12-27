@@ -840,7 +840,12 @@ function construirDias(v) {
     d.planes.concat(d.comidas).sort((a, b) => a._i - b._i).forEach(p => {
       if (p.hora) { p._ms = aUTC(d.fecha + "T" + p.hora, tz); p._blando = false; }
       else if (MOMENTOS[p.momento]) { p._ms = aUTC(d.fecha + "T" + MOMENTOS[p.momento].ancla, tz); p._blando = true; }
-      else { p._ms = prev + 1000; p._blando = true; }
+      else {
+        /* «Tras el check-out…» en la Nota: va justo después de la salida del
+           hotel de ese día, sin tener que ponerle hora. */
+        const sale = /^\s*tras el check-?out/i.test(p.nota || "") && v._camas.find(a => a.salida === d.fecha);
+        p._ms = Math.max(prev, sale ? sale.outMs : 0) + 1000; p._blando = true;
+      }
       prev = p._ms;
     });
   });

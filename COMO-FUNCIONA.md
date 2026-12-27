@@ -83,7 +83,7 @@ Una fila por cosa. Las columnas que importan:
 - **Ciudad**: opcional. Si no la pones, la app la deduce del hotel donde dormís.
 - **Buscar en Maps**: el nombre del sitio. Si Maps enseña una lista en vez del sitio, pon detrás una barra y su *place ID* de Google: `Small thai restaurant | ChIJITkGioslUDAR8XJjM_0i_vY`. Con el ID, el enlace y la Ruta del día van al sitio exacto. Vale también en `📱 Alojamientos`.
 - **Enlace**: opcional. Una dirección web (`https://…`) pegada tal cual: sale como botón dentro del detalle. En barco, tren o bus el botón dice *Ver horario*.
-- **Nota**: es el detalle que se abre al pulsar el paso (cómo llegar, precios, avisos). Separa las cosas con ` · ` y cada una sale en su línea.
+- **Nota**: es el detalle que se abre al pulsar el paso (cómo llegar, precios, avisos). Separa las cosas con ` · ` y cada una sale en su línea. Si empieza por «Tras el check-out», el paso sale justo después de la salida del hotel, aunque no tenga hora.
 
 ### La pestaña *Viaje*
 
