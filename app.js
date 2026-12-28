@@ -880,7 +880,10 @@ function eventos(v) {
   });
   v._camas.forEach(a => {
     ev.push({ ms: a.inMs, tipo: "hotel", clase: "checkin", ref: a, titulo: "Entrada · " + a.nombre, sub: a.habitacion, tz: a.tz, fecha: a.entrada });
-    ev.push({ ms: a.outMs, tipo: "hotel", clase: "checkout", ref: a, titulo: "Salida · " + a.nombre, sub: a.zona || a.ciudad, tz: a.tz, fecha: a.salida });
+    /* Si ese día ya hay un paso tuyo que empieza por «Check-out», la salida
+       automática sobra: saldría dos veces. */
+    if (!v.plan.some(p => p.fecha === a.salida && /^\s*check-?out/i.test(p.texto || "")))
+      ev.push({ ms: a.outMs, tipo: "hotel", clase: "checkout", ref: a, titulo: "Salida · " + a.nombre, sub: a.zona || a.ciudad, tz: a.tz, fecha: a.salida });
   });
   v.dias.forEach(d => {
     d.planes.forEach(p => {
