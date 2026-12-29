@@ -85,6 +85,10 @@ Una fila por cosa. Las columnas que importan:
 - **Enlace**: opcional. Una dirección web (`https://…`) pegada tal cual: sale como botón dentro del detalle. En barco, tren o bus el botón dice *Ver horario*.
 - **Nota**: es el detalle que se abre al pulsar el paso (cómo llegar, precios, avisos). Separa las cosas con ` · ` y cada una sale en su línea. Si empieza por «Tras el check-out», el paso sale justo después de la salida del hotel, aunque no tenga hora. Y si un paso se llama «Check-out…», ese día no sale la línea automática de *Salida* del hotel.
 
+### La pestaña *Ahora*
+
+*Dónde estás*, el reloj principal y la moneda de un gasto nuevo salen de lo último que ha pasado: el último trayecto que ha llegado o la última entrada de hotel. Un día con vuelo cambia de ciudad al aterrizar (desde la v21). Antes de salir no salen *Dónde estás* ni *Esta noche*, y el último día, al llegar a casa, sale *Viaje terminado*.
+
 ### La pestaña *Viaje*
 
 Cada día empieza con una portada: número de día, fecha, ciudad y una foto real de la ciudad (de Unsplash; si no hay foto para esa ciudad o no carga, sale un dibujo) y sigue con una línea de tiempo: planes, comidas, trayectos y hoteles en el orden en que van a pasar. De cada paso se ve solo la hora y qué es; **al pulsarlo se abre el detalle**, con el botón de Maps. Las comidas con varias filas del mismo tipo salen juntas (*Cena · 3 opciones*). La entrada al hotel va siempre al final del día.

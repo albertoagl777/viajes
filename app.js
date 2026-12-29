@@ -903,7 +903,9 @@ function ubicacion(v, ahora) {
   const hoy = fechaISO(ahora, tzRef);
   let ciudad = null;
   const d = v.dias.find(x => x.fecha === hoy);
-  if (d) ciudad = d.ciudad;
+  /* Durante el viaje manda lo último que ha pasado (último trayecto o entrada
+     de hotel), no la ciudad del día: un día con vuelo tiene dos. */
+  if (d) ciudad = v._trans.length || v._camas.length ? ciudadEn(v, ahora) : d.ciudad;
   else if (ahora > v._finMs) ciudad = v.casa.ciudad;
   else if (ahora < v._inicioMs) {
     // Viaje sin empezar: apunta a la primera ciudad de destino con otra zona horaria.
@@ -992,7 +994,7 @@ function vistaAhora() {
       ${prox ? `<div class="cuenta"><div class="big num">${hora(prox.ms, prox.tz)}</div>
         <div class="lb">${esc(prox.titulo)} · ${diaMes(prox.ms, prox.tz)}</div></div>` : ""}
     </div>`;
-  } else if (ahora > v._finMs) {
+  } else if (ahora > v._finMs || (v._trans.length && !prox && !actualTrans && fechaISO(ahora, v.casa.tz) === v.fin)) {
     h += `<div class="ahora-hero"><div class="et">Viaje terminado</div>
       <h3>Bienvenidos a casa</h3><div class="sub">${esc(v.nombre)}</div></div>`;
   } else if (actualTrans) {
@@ -1014,8 +1016,8 @@ function vistaAhora() {
     </div>`;
   }
 
-  /* --- Mini fichas --- */
-  h += `<div class="mini-grid">
+  /* --- Mini fichas (solo durante el viaje) --- */
+  if (ahora >= v._inicioMs && ahora <= v._finMs) h += `<div class="mini-grid">
     <div class="mini"><div class="et">Dónde estás</div><div class="vl">${esc(loc.ciudad)}</div></div>
     <div class="mini"><div class="et">Esta noche</div><div class="vl">${camaHoy ? esc(camaHoy.nombre) : "—"}</div></div>
   </div>`;
@@ -1033,7 +1035,7 @@ function vistaAhora() {
   const dHoy = v.dias.find(d => d.fecha === hoyISO);
   const restoHoy = ev.filter(e => e.fecha === hoyISO && (e.ms > ahora || e.blando) && e !== prox);
   if (dHoy && (restoHoy.length || dHoy.comidas.length)) {
-    h += `<div class="dia-cab hoy"><span class="pt"></span><h3>Hoy</h3><span class="ct">${esc(dHoy.ciudad)}</span></div>
+    h += `<div class="dia-cab hoy"><span class="pt"></span><h3>Hoy</h3><span class="ct">${esc(loc.ciudad)}</span></div>
       <div class="tarjeta">${lineaDia(dHoy, restoHoy)}</div>`;
   }
   return h;
