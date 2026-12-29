@@ -564,3 +564,86 @@ summary.lt-fila { cursor: pointer; }
 .doc-estado { display: inline-flex; align-items: center; gap: 3px; color: var(--ambar); font-weight: 650; }
 .doc-btn { width: 40px; height: 40px; border-radius: 50%; display: grid; place-items: center; flex: 0 0 auto; background: var(--borde-2); color: var(--tinta-2); }
 .doc-btn:active { background: var(--borde); }
+
+
+/* ===========================================================================
+   v22 · cabecera que se recoge, «Ahora» con el plan de hoy, tira de días,
+   el tiempo, fotos en hoteles y resumen al volver
+   =========================================================================== */
+
+:root { --cab-alto: calc(64px + env(safe-area-inset-top, 0px)); }
+.cab { padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 10px; height: var(--cab-alto); }
+.cab-mas { background: var(--tinta); color: var(--papel); padding: 2px 16px 12px; }
+[data-tema="noche"] .cab-mas { background: #05080A; color: #F2F4F6; }
+.cab-mas:has(.relojes:empty) { display: none; }
+.cab-mas .relojes { margin-top: 0; }
+#cabHora { display: none; opacity: .8; }
+.bajado #cabHora:not(:empty) { display: block; }
+.bajado #cabSub:has(+ #cabHora:not(:empty)) { display: none; }
+
+/* --- Foto de fondo en la cabecera de Ahora y en los hoteles --- */
+.ahora-hero.con-foto, .cama-cab.con-foto { position: relative; overflow: hidden; background: #1b2a2a; color: #fff; }
+.ahora-hero.con-foto { min-height: 204px; display: flex; align-items: flex-end; border: 0; }
+.ahora-hero.con-foto::before, .cama-cab.con-foto::before { content: ""; position: absolute; inset: 0; z-index: 1; background: linear-gradient(180deg, rgba(0,0,0,.08) 0%, rgba(0,0,0,.34) 45%, rgba(0,0,0,.78) 100%); }
+.hero-txt { width: 100%; }
+.ahora-hero.con-foto .hero-txt, .cama-cab.con-foto > :not(.portada-foto) { position: relative; z-index: 2; }
+.ahora-hero.con-foto h3, .cama-cab.con-foto h3 { text-shadow: 0 1px 10px rgba(0,0,0,.45); }
+.ahora-hero.con-foto h3 { font-size: 30px; }
+.ahora-hero.con-foto .et, .ahora-hero.con-foto .sub, .ahora-hero.con-foto .cuenta .lb { opacity: .92; }
+.ahora-hero .sub { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
+.cama-cab.con-foto { min-height: 138px; display: flex; flex-direction: column; justify-content: flex-end; align-items: flex-start; }
+.cama-cab.con-foto .hb { opacity: .92; }
+.cama-cab.con-foto .eti { background: rgba(0,0,0,.42) !important; }
+
+/* --- Ahora: fichas que llevan a su pestaña --- */
+.mini-grid { margin-top: 14px; }
+.mini-grid.una { grid-template-columns: 1fr; }
+button.mini { text-align: left; display: flex; flex-direction: column; }
+button.mini:active { background: var(--borde-2); }
+.mini .sb { font-size: 12px; color: var(--tinta-2); margin-top: 2px; }
+.ahora-hero + .dia-cab { margin-top: 18px; }
+
+/* --- El tiempo --- */
+.tiempo { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; }
+.tiempo b { font-weight: 800; }
+.portada-ct .tiempo { margin-left: 6px; }
+.clima-fila { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); padding: 13px 6px 6px; }
+.clima-dia { display: flex; flex-direction: column; align-items: center; min-width: 0; color: var(--acento); }
+.clima-dia .d { font-size: 12px; font-weight: 750; color: var(--tinta-2); margin-bottom: 7px; }
+.clima-dia b { font-size: 17px; font-weight: 800; color: var(--tinta); margin-top: 6px; line-height: 1.15; }
+.clima-dia .m, .clima-dia .l { font-size: 12px; color: var(--tinta-3); }
+.clima-dia .l { color: var(--acento); font-weight: 700; min-height: 17px; }
+.clima-dia .c { font-size: 10.5px; color: var(--tinta-3); max-width: 100%; padding: 0 3px; text-align: center; line-height: 1.2; margin-top: 2px; }
+.clima-pie { padding: 4px 14px 11px; font-size: 11px; color: var(--tinta-3); text-align: center; }
+
+/* --- Viaje: tira de días --- */
+.tarjeta.dia { scroll-margin-top: calc(var(--cab-alto) + 74px); }
+.tira {
+  position: sticky; top: var(--cab-alto); z-index: 20; display: flex; gap: 5px; overflow-x: auto; scrollbar-width: none;
+  margin: 0 -14px; padding: 8px 14px; background: var(--papel); border-bottom: 1px solid var(--borde);
+}
+.tira::-webkit-scrollbar { display: none; }
+.tira-dia { flex: 0 0 auto; width: 44px; height: 48px; border-radius: 12px; display: flex; flex-direction: column; align-items: center; justify-content: center; line-height: 1.15; color: var(--tinta-2); }
+.tira-dia span { font-size: 11px; color: var(--tinta-3); }
+.tira-dia b { font-size: 16px; font-weight: 800; }
+.tira-dia.otra { margin-left: 9px; position: relative; }
+.tira-dia.otra::before { content: ""; position: absolute; left: -8px; top: 12px; bottom: 12px; width: 2px; border-radius: 2px; background: var(--borde); }
+.tira-dia.hoy b, .tira-dia.hoy span { color: var(--acento-2); }
+.tira-dia[aria-current] { background: var(--tinta); }
+.tira-dia[aria-current] b, .tira-dia[aria-current] span { color: var(--papel); }
+[data-tema="noche"] .tira-dia[aria-current] { background: var(--acento); }
+[data-tema="noche"] .tira-dia[aria-current] b, [data-tema="noche"] .tira-dia[aria-current] span { color: #05080A; }
+
+/* --- Resumen al volver --- */
+.resumen-km { padding: 18px 16px 14px; }
+.resumen-km b { display: block; font-size: 36px; font-weight: 800; letter-spacing: -.035em; line-height: 1.05; color: var(--acento); }
+.resumen-km span { display: block; margin-top: 5px; font-size: 13px; color: var(--tinta-2); }
+.resumen-datos { display: flex; flex-wrap: wrap; gap: 1px; background: var(--borde-2); border-top: 1px solid var(--borde-2); }
+.resumen-datos > div { flex: 1 1 30%; background: var(--tarjeta); padding: 13px 16px; }
+.resumen-datos b { display: block; font-size: 21px; font-weight: 800; letter-spacing: -.02em; line-height: 1.15; }
+.resumen-datos span { font-size: 12px; color: var(--tinta-3); }
+.resumen-ruta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 7px; padding: 13px 16px 15px; border-top: 1px solid var(--borde-2); font-size: 13.5px; font-weight: 700; color: var(--tinta-2); }
+.resumen-ruta svg { color: var(--tinta-3); }
+.resumen-cats { padding: 15px 16px 13px; border-top: 1px solid var(--borde-2); }
+.resumen-nota { padding: 12px 16px 14px; border-top: 1px solid var(--borde-2); font-size: 13.5px; color: var(--tinta-2); }
+.resumen-nota b { color: var(--tinta); }

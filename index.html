@@ -22,6 +22,7 @@
     <div class="cab-tit">
       <h1 id="cabTitulo">Mis viajes</h1>
       <p id="cabSub"></p>
+      <p id="cabHora" class="num"></p>
     </div>
     <button class="cab-btn cab-sync" id="cabSync" data-sincronizar aria-label="Actualizar"></button>
     <button class="cab-btn" data-cambiar-viaje aria-label="Cambiar de viaje">
@@ -31,9 +32,12 @@
       </svg>
     </button>
   </div>
+</header>
+<!-- Relojes y progreso: se van con la página al bajar; arriba queda solo la fila del título -->
+<div class="cab-mas">
   <div class="relojes" id="relojes"></div>
   <div class="progreso" id="progreso"></div>
-</header>
+</div>
 
 <main id="vista"></main>
 

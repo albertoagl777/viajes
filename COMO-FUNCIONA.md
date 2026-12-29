@@ -87,9 +87,21 @@ Una fila por cosa. Las columnas que importan:
 
 ### La pestaña *Ahora*
 
-*Dónde estás*, el reloj principal y la moneda de un gasto nuevo salen de lo último que ha pasado: el último trayecto que ha llegado o la última entrada de hotel. Un día con vuelo cambia de ciudad al aterrizar (desde la v21). Antes de salir no salen *Dónde estás* ni *Esta noche*, y el último día, al llegar a casa, sale *Viaje terminado*.
+Cambia según el momento:
+
+- **Antes de salir**: cuenta atrás, el tiempo de los primeros días y el primer trayecto.
+- **De viaje**: foto de la ciudad, el plan de hoy, el hotel de esta noche y el próximo trayecto. La tarjeta entera del vuelo sale el día antes, y encima del plan cuando faltan menos de 6 horas. Lo que iba antes de un vuelo ya hecho deja de salir.
+- **Al volver**: el resumen del viaje (kilómetros, vuelos, noches, ciudades y gasto). Se ve también en los viajes pasados.
+
+La ciudad, el reloj principal y la moneda de un gasto nuevo salen del último trayecto que ha llegado o de la última entrada de hotel. Un día con vuelo cambia de ciudad al aterrizar.
+
+**El tiempo** viene de [Open-Meteo](https://open-meteo.com/), gratis para uso personal y sin clave. Da hasta 16 días, se actualiza cada 3 horas como mucho y sin conexión enseña lo último que bajó. Las ciudades nuevas las busca solas por el nombre y la zona horaria.
+
+Los **kilómetros** del resumen necesitan que el código del aeropuerto esté en la lista `AEROPUERTOS` de `app.js`. Si falta alguno, no salen.
 
 ### La pestaña *Viaje*
+
+Durante el viaje se abre en el día de hoy. Arriba hay una **tira de días**: pulsa uno para saltar a él.
 
 Cada día empieza con una portada: número de día, fecha, ciudad y una foto real de la ciudad (de Unsplash; si no hay foto para esa ciudad o no carga, sale un dibujo) y sigue con una línea de tiempo: planes, comidas, trayectos y hoteles en el orden en que van a pasar. De cada paso se ve solo la hora y qué es; **al pulsarlo se abre el detalle**, con el botón de Maps. Las comidas con varias filas del mismo tipo salen juntas (*Cena · 3 opciones*). La entrada al hotel va siempre al final del día.
 

@@ -150,6 +150,11 @@ const ICONOS = {
   templo:     '<path d="M3 21h18"/><path d="M5 21V10l7-6 7 6v11"/><path d="M10 21v-6h4v6"/>',
   luna:       '<path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/>',
   sol:        '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M6.3 17.7l-1.4 1.4M19.1 4.9l-1.4 1.4"/>',
+  solNube:    '<path d="M12 2v2M4.9 4.9l1.4 1.4M20 12h2M19.1 4.9l-1.4 1.4"/><path d="M15.9 12.7a4 4 0 1 0-6.8-3.6"/><path d="M13 22H7a5 5 0 1 1 4.9-6H13a3 3 0 0 1 0 6Z"/>',
+  lluvia:     '<path d="M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.5 8.2"/><path d="M16 14v6M8 14v6M12 16v6"/>',
+  tormenta:   '<path d="M6 16.3A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 .5 9"/><path d="m13 12-3 5h4l-3 5"/>',
+  niebla:     '<path d="M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.5 8.2"/><path d="M16 17H7M17 21H9"/>',
+  nieve:      '<path d="M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.5 8.2"/><path d="M8 15h.01M8 19h.01M12 17h.01M12 21h.01M16 15h.01M16 19h.01"/>',
   telefono:   '<path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.5c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2z"/>',
   globo:      '<circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15 15 0 0 1 4 10 15 15 0 0 1-4 10 15 15 0 0 1-4-10 15 15 0 0 1 4-10z"/>',
   cambiar:    '<path d="M7 4v13"/><path d="m4 7 3-3 3 3"/><path d="M17 20V7"/><path d="m14 17 3 3 3-3"/>',
@@ -792,7 +797,12 @@ function prepararViaje(v) {
 function ciudadEn(v, ms) {
   let mejor = null, t = -Infinity;
   v._trans.forEach(x => { if (x.lle <= ms && x.lle > t) { t = x.lle; mejor = x.hasta.ciudad; } });
-  v._camas.forEach(a => { if (a.inMs <= ms && a.inMs > t) { t = a.inMs; mejor = a.ciudad; } });
+  v._camas.forEach(a => {
+    /* La hora de entrada es «desde cuándo se puede»: si ese día llegáis más
+       tarde en avión, tren…, el hotel no cuenta hasta haber llegado. */
+    const llega = v._trans.reduce((m, x) => fechaISO(x.lle, x.tzD) === a.entrada ? Math.max(m, x.lle) : m, a.inMs);
+    if (llega <= ms && llega >= t) { t = llega; mejor = a.ciudad; }
+  });
   if (!mejor) mejor = v._trans[0] ? v._trans[0].desde.ciudad : v.casa.ciudad;
   return mejor;
 }
@@ -918,6 +928,111 @@ function ubicacion(v, ahora) {
   return { ciudad, tz: tzDe(v, ciudad) };
 }
 
+/** El día de hoy según la hora de donde estáis (fuera del viaje, la de casa). */
+function hoyDe(v, ahora) {
+  return fechaISO(ahora, ahora >= v._inicioMs && ahora <= v._finMs ? ubicacion(v, ahora).tz : v.casa.tz);
+}
+
+/* ---------- El tiempo (Open-Meteo) ----------
+   Gratis para uso personal y sin clave. Da hasta 16 días de previsión. Se
+   guarda en el móvil, así que sin conexión sale la última que se bajó. Solo
+   se mandan las coordenadas de cada ciudad. Si una ciudad no está en la lista,
+   se busca por su nombre una vez y se recuerda. */
+const CLAVE_TIEMPO = "misviajes.tiempo.v1";
+let TIEMPO = { sitios: {}, ciudades: {} };
+try { TIEMPO = Object.assign(TIEMPO, JSON.parse(localStorage.getItem(CLAVE_TIEMPO) || "{}")); } catch (e) {}
+const COORD_CIUDAD = {
+  "vigo": [42.24, -8.72], "pontevedra": [42.43, -8.64], "madrid": [40.42, -3.7], "doha": [25.29, 51.53],
+  "bangkok": [13.756, 100.502], "chiang mai": [18.788, 98.985], "khao lak": [8.64, 98.25], "phuket": [7.89, 98.35],
+  "kuala lumpur": [3.139, 101.687], "tokio": [35.68, 139.69], "kioto": [35.01, 135.77], "osaka": [34.69, 135.5]
+};
+const TIEMPO_CADA = 3 * 3600e3;
+let _tiempoEnCurso = false;
+
+/** [icono, texto] de un código del tiempo (tabla WMO). */
+function cielo(c) {
+  if (c <= 1) return ["sol", "Sol"];
+  if (c === 2) return ["solNube", "Sol y nubes"];
+  if (c === 3) return ["nube", "Nublado"];
+  if (c <= 48) return ["niebla", "Niebla"];
+  if (c <= 67) return ["lluvia", c <= 57 ? "Llovizna" : "Lluvia"];
+  if (c <= 77 || c === 85 || c === 86) return ["nieve", "Nieve"];
+  if (c <= 82) return ["lluvia", "Chubascos"];
+  return ["tormenta", "Tormenta"];
+}
+/** Previsión de una ciudad un día: { ico, texto, max, min, lluvia } o null. */
+function tiempoDe(ciudad, fecha) {
+  const c = TIEMPO.ciudades[normCiudad(ciudad)], d = c && c.dias && c.dias[fecha];
+  if (!d) return null;
+  const [icono, texto] = cielo(d[0]);
+  return { ico: icono, texto, max: Math.round(d[1]), min: Math.round(d[2]), lluvia: d[3], cuando: c.cuando };
+}
+async function traerTiempo() {
+  const v = viaje(), ahora = Date.now();
+  if (!v || v._vacio || _tiempoEnCurso || navigator.onLine === false) return;
+  if (ahora > v._finMs || v._inicioMs - ahora > 16 * 86400e3) return;     // aún no hay previsión, o ya no hace falta
+  const ciudades = [...new Set(v.dias.map(d => d.ciudad).concat(v._camas.map(a => a.ciudad)).filter(Boolean))]
+    .filter(c => { const t = TIEMPO.ciudades[normCiudad(c)]; return !t || ahora - t.cuando > TIEMPO_CADA; });
+  if (!ciudades.length) return;
+  _tiempoEnCurso = true;
+  const pedir = async u => { const x = await fetch(u); if (!x.ok) throw new Error("Open-Meteo respondió " + x.status); return x.json(); };
+  try {
+    const con = [];
+    for (const c of ciudades) {
+      const k = normCiudad(c);
+      let xy = COORD_CIUDAD[k] || TIEMPO.sitios[k];
+      if (!xy) {
+        const g = await pedir("https://geocoding-api.open-meteo.com/v1/search?count=10&language=es&name=" + encodeURIComponent(c));
+        // Hay ciudades repetidas por el mundo: vale la que tenga la misma zona horaria
+        const s = (g.results || []).find(x => x.timezone === tzDe(v, c));
+        if (!s) continue;
+        xy = TIEMPO.sitios[k] = [s.latitude, s.longitude];
+      }
+      con.push([k, xy]);
+    }
+    if (!con.length) return;
+    const j = await pedir("https://api.open-meteo.com/v1/forecast?latitude=" + con.map(x => x[1][0]).join(",") +
+      "&longitude=" + con.map(x => x[1][1]).join(",") +
+      "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=16");
+    [].concat(j).forEach((x, i) => {
+      const dias = {}, q = x.daily;
+      q.time.forEach((f, n) => {
+        if (q.weather_code[n] === null || q.temperature_2m_max[n] === null || q.temperature_2m_min[n] === null) return;
+        dias[f] = [q.weather_code[n], q.temperature_2m_max[n], q.temperature_2m_min[n], q.precipitation_probability_max[n]];
+      });
+      TIEMPO.ciudades[con[i][0]] = { cuando: Date.now(), dias };
+    });
+    try { localStorage.setItem(CLAVE_TIEMPO, JSON.stringify(TIEMPO)); } catch (e) {}
+    if (["ahora", "viaje"].includes(estado.pestana) && $("#hoja").dataset.abierto !== "1") pintar(true);
+  } catch (e) { console.warn("Tiempo:", e.message); }
+  finally { _tiempoEnCurso = false; }
+}
+/** El tiempo de un día en una línea: icono, máxima, mínima y lluvia. */
+function lineaTiempo(t) {
+  if (!t) return "";
+  return `<span class="tiempo" title="${esc(t.texto)}">${ico(t.ico, 15)}<b class="num">${t.max}°</b><span class="num">${t.min}°</span>${t.lluvia >= 30 ? `<span class="num">lluvia ${t.lluvia}%</span>` : ""}</span>`;
+}
+/** Tarjeta con los próximos días, cada uno en la ciudad en la que estaréis. */
+function tarjetaTiempo(v, desde) {
+  const hoy = hoyDe(v, Date.now());
+  const dias = v.dias.filter(d => d.fecha >= desde).map(d => {
+    const ciudad = d.fecha === hoy ? ubicacion(v, Date.now()).ciudad : d.ciudad;
+    return { d, ciudad, t: tiempoDe(ciudad, d.fecha) };
+  }).filter(x => x.t).slice(0, 5);
+  if (!dias.length) return "";
+  return `<div class="tarjeta clima">
+    <div class="clima-fila">${dias.map(({ d, ciudad, t }) => `
+      <div class="clima-dia" aria-label="${esc(`${fechaCorta(d.fecha)}, ${ciudad}: ${t.texto}, máxima ${t.max}, mínima ${t.min}, lluvia ${t.lluvia == null ? 0 : t.lluvia} %`)}">
+        <span class="d">${d.fecha === hoy ? "Hoy" : esc(diaSem(d.ms, v.casa.tz) + " " + +d.fecha.slice(8))}</span>
+        ${ico(t.ico, 24)}
+        <b class="num">${t.max}°</b><span class="m num">${t.min}°</span>
+        <span class="l num">${t.lluvia == null ? "" : t.lluvia + "%"}</span>
+        <span class="c">${esc(ciudad)}</span>
+      </div>`).join("")}</div>
+    <div class="clima-pie">% de lluvia · <a href="https://open-meteo.com/" target="_blank" rel="noopener">Open-Meteo</a> · ${haceCuanto(dias[0].t.cuando)}</div>
+  </div>`;
+}
+
 /* ============================ 7. FRAGMENTOS REUTILIZABLES ============== */
 
 function elMaps(texto, consulta, clase) {
@@ -970,6 +1085,18 @@ function bloqueDocs(refId, titulo, textoBoton) {
 
 /* ============================ 8. VISTA: AHORA ========================== */
 
+/** Cabecera grande de «Ahora», con la foto de la ciudad si la hay. */
+function heroe(ciudad, dentro) {
+  const foto = fotoCiudad(ciudad);
+  return `<div class="ahora-hero${foto ? " con-foto" : ""}">${fondoPortada(ciudad)}<div class="hero-txt">${dentro}</div></div>`;
+}
+
+/* «Ahora» cambia según el momento:
+     antes de salir → cuenta atrás, primer trayecto y el tiempo que os espera
+     de viaje       → dónde estáis, el plan de hoy, el hotel y el próximo trayecto
+     al volver      → el resumen del viaje
+   La tarjeta del trayecto sale entera solo el día antes (y encima del plan
+   cuando faltan menos de 6 horas); hasta entonces, basta una línea. */
 function vistaAhora() {
   const v = viaje(), ahora = Date.now();
   if (v._vacio) return vistaVacio(v);
@@ -977,66 +1104,135 @@ function vistaAhora() {
   const prox = ev.find(e => e.ms > ahora && !e.blando);
   const actualTrans = v._trans.find(t => ahora >= t.sal && ahora <= t.lle);
   const loc = ubicacion(v, ahora);
+  if (ahora > v._finMs || (v._trans.length && !prox && !actualTrans && fechaISO(ahora, v.casa.tz) === v.fin)) return vistaResumen(v);
+
+  const proxT = v._trans.find(t => t.lle > ahora && !t.pendiente);
+  const tarjetaT = () => {
+    const m = modoDe(proxT);
+    return `<div class="tarjeta">${cabeceraTrans(proxT)}${cuerpoTrans(proxT)}
+      ${bloqueDocs(proxT.id, m.docs, docsDe(proxT.id).length ? "Añadir otro" : m.subir)}</div>`;
+  };
+
+  /* --- Antes de salir --- */
+  if (ahora < v._inicioMs) {
+    const dias = Math.ceil((v._inicioMs - ahora) / 86400e3);
+    return heroe(loc.ciudad, `
+      <div class="et">Salís en</div>
+      <h3 class="num">${dias} ${dias === 1 ? "día" : "días"}</h3>
+      <div class="sub">${esc(v.subtitulo || v.nombre)}</div>
+      ${prox ? `<div class="cuenta"><div class="big num">${hora(prox.ms, prox.tz)}</div>
+        <div class="lb">${esc(prox.titulo)} · ${diaMes(prox.ms, prox.tz)}</div></div>` : ""}`) +
+      tarjetaTiempo(v, v.inicio) + (proxT ? tarjetaT() : "");
+  }
+
+  /* --- De viaje --- */
+  const hoyISO = fechaISO(ahora, loc.tz);
+  const dHoy = v.dias.find(d => d.fecha === hoyISO);
+  let h = "";
+  if (actualTrans) {
+    const m = modoDe(actualTrans);
+    h += heroe(actualTrans.hasta.ciudad, `
+      <div class="et">Ahora mismo · en ruta</div>
+      <h3>${esc(actualTrans.desde.iata || actualTrans.desde.ciudad)} → ${esc(actualTrans.hasta.iata || actualTrans.hasta.ciudad)}</h3>
+      <div class="sub">${esc([actualTrans.compania, actualTrans.numero].filter(Boolean).join(" · "))}</div>
+      <div class="cuenta"><div class="big num">${durLarga(actualTrans.lle - ahora)}</div>
+        <div class="lb">${m.llegar} · llegada ${hora(actualTrans.lle, actualTrans.tzD)} hora local</div></div>`);
+  } else {
+    /* La cuenta atrás solo aparece si hay algo con hora hoy mismo */
+    const pronto = prox && prox.fecha === hoyISO && prox.clase !== "checkin" ? prox : null;
+    h += heroe(loc.ciudad, `
+      <div class="et num">${dHoy ? `Día ${v.dias.indexOf(dHoy) + 1} de ${v.dias.length}` : "De viaje"}</div>
+      <h3>${esc(loc.ciudad)}</h3>
+      <div class="sub">${esc(diaSem(ahora, loc.tz))} ${esc(diaMes(ahora, loc.tz))}${lineaTiempo(tiempoDe(loc.ciudad, hoyISO))}</div>
+      ${pronto ? `<div class="cuenta"><div class="big num">${durLarga(pronto.ms - ahora)}</div>
+        <div class="lb">${esc(pronto.titulo)} · a las ${hora(pronto.ms, pronto.tz)}</div></div>` : ""}`);
+  }
+
+  const falta = proxT ? proxT.sal - ahora : Infinity;
+  if (falta <= 6 * 3600e3) h += tarjetaT();
+
+  /* El plan de hoy. Lo de antes de un trayecto ya hecho no sale: quedó atrás. */
+  const hecho = v._trans.reduce((m, t) => t.lle <= ahora && fechaISO(t.sal, t.tzO) === hoyISO ? Math.max(m, t.sal) : m, -Infinity);
+  const evHoy = ev.filter(e => e.fecha === hoyISO && (e.ms > ahora || (e.blando && e.ms > hecho)));
+  const comidas = dHoy ? dHoy.comidas.filter(c => c._ms > hecho) : [];
+  if (dHoy && (evHoy.length || comidas.length)) {
+    const resto = Object.assign({}, dHoy, { comidas, planes: dHoy.planes.filter(p => p._ms > hecho) });
+    h += `<div class="dia-cab hoy"><span class="pt"></span><h3>El plan de hoy</h3></div>
+      <div class="tarjeta">${lineaDia(resto, evHoy)}${pieDia(v, resto)}</div>`;
+  }
+
   /* «Esta noche» es el hotel que cubre la noche de hoy (fecha local; de
      madrugada, antes de las 5, aún cuenta la noche anterior). Así, el día que
      cambiáis de hotel sale el nuevo aunque todavía no hayáis dejado el viejo. */
   const noche = fechaISO(+hora(ahora, loc.tz).slice(0, 2) < 5 ? ahora - 86400e3 : ahora, loc.tz);
   const camaHoy = v._camas.find(a => a.entrada <= noche && noche < a.salida);
-  let h = "";
+  const minis = [];
+  if (camaHoy) minis.push(`<button class="mini" data-tab="camas"><span class="et">Esta noche</span><span class="vl">${esc(camaHoy.nombre)}</span></button>`);
+  if (proxT && falta > 24 * 3600e3)
+    minis.push(`<button class="mini" data-tab="transportes"><span class="et">Próximo ${esc(modoDe(proxT).nombre.toLowerCase())}</span><span class="vl">${esc(proxT.desde.iata || proxT.desde.ciudad)} → ${esc(proxT.hasta.iata || proxT.hasta.ciudad)}</span>
+      <span class="sb num">${esc(diaSem(proxT.sal, proxT.tzO))} ${esc(diaMes(proxT.sal, proxT.tzO))}, ${hora(proxT.sal, proxT.tzO)}</span></button>`);
+  if (minis.length) h += `<div class="mini-grid${minis.length === 1 ? " una" : ""}">${minis.join("")}</div>`;
+  if (falta > 6 * 3600e3 && falta <= 24 * 3600e3) h += tarjetaT();
+  return h + tarjetaTiempo(v, hoyISO);
+}
 
-  /* --- Héroe --- */
-  if (ahora < v._inicioMs) {
-    const dias = Math.ceil((v._inicioMs - ahora) / 86400e3);
-    h += `<div class="ahora-hero">
-      <div class="et">Salís en</div>
-      <h3 class="num">${dias} ${dias === 1 ? "día" : "días"}</h3>
-      <div class="sub">${esc(v.subtitulo || v.nombre)}</div>
-      ${prox ? `<div class="cuenta"><div class="big num">${hora(prox.ms, prox.tz)}</div>
-        <div class="lb">${esc(prox.titulo)} · ${diaMes(prox.ms, prox.tz)}</div></div>` : ""}
-    </div>`;
-  } else if (ahora > v._finMs || (v._trans.length && !prox && !actualTrans && fechaISO(ahora, v.casa.tz) === v.fin)) {
-    h += `<div class="ahora-hero"><div class="et">Viaje terminado</div>
-      <h3>Bienvenidos a casa</h3><div class="sub">${esc(v.nombre)}</div></div>`;
-  } else if (actualTrans) {
-    const m = modoDe(actualTrans);
-    h += `<div class="ahora-hero">
-      <div class="et">Ahora mismo · en ruta</div>
-      <h3>${esc(actualTrans.desde.iata || actualTrans.desde.ciudad)} → ${esc(actualTrans.hasta.iata || actualTrans.hasta.ciudad)}</h3>
-      <div class="sub">${esc([actualTrans.compania, actualTrans.numero].filter(Boolean).join(" · "))}</div>
-      <div class="cuenta"><div class="big num">${durLarga(actualTrans.lle - ahora)}</div>
-        <div class="lb">${m.llegar} · llegada ${hora(actualTrans.lle, actualTrans.tzD)} hora local</div></div>
-    </div>`;
-  } else if (prox) {
-    h += `<div class="ahora-hero">
-      <div class="et">A continuación</div>
-      <h3>${esc(prox.titulo)}</h3>
-      <div class="sub">${esc((prox.clase === "plan" ? "" : prox.sub) || diaSem(prox.ms, prox.tz) + " " + diaMes(prox.ms, prox.tz))}</div>
-      <div class="cuenta"><div class="big num">${durLarga(prox.ms - ahora)}</div>
-        <div class="lb">a las ${hora(prox.ms, prox.tz)} hora local</div></div>
-    </div>`;
-  }
+/* ---------- Resumen al volver ----------
+   Sale solo en «Ahora» cuando el viaje ha terminado. Los kilómetros son en
+   línea recta entre aeropuertos; si falta alguno en la lista, no se inventan. */
+const AEROPUERTOS = {
+  VGO: [42.23, -8.63], SCQ: [42.9, -8.42], LCG: [43.3, -8.38], OPO: [41.24, -8.68], LIS: [38.77, -9.13], MAD: [40.47, -3.56], BCN: [41.3, 2.08],
+  TFN: [28.48, -16.34], TFS: [28.04, -16.57], LPA: [27.93, -15.39], AGP: [36.67, -4.5], PMI: [39.55, 2.74],
+  CDG: [49.01, 2.55], LHR: [51.47, -.45], AMS: [52.31, 4.76], FRA: [50.03, 8.57], MUC: [48.35, 11.79], ZRH: [47.46, 8.55], HEL: [60.32, 24.96], KEF: [63.99, -22.61],
+  FCO: [41.8, 12.25], MXP: [45.63, 8.72], NAP: [40.88, 14.29], IST: [41.28, 28.75], CAI: [30.12, 31.41],
+  DOH: [25.27, 51.61], DXB: [25.25, 55.36], AUH: [24.43, 54.65],
+  BKK: [13.69, 100.75], DMK: [13.91, 100.61], CNX: [18.77, 98.96], HKT: [8.11, 98.32], KBV: [8.1, 98.99], USM: [9.55, 100.06], KUL: [2.75, 101.71], SIN: [1.36, 103.99],
+  HAN: [21.22, 105.81], SGN: [10.82, 106.65], DAD: [16.04, 108.2], HKG: [22.31, 113.91], PEK: [40.08, 116.58], PVG: [31.14, 121.81], ICN: [37.46, 126.44],
+  NRT: [35.76, 140.39], HND: [35.55, 139.78], KIX: [34.43, 135.24], ITM: [34.79, 135.44],
+  LIM: [-12.02, -77.11], CUZ: [-13.54, -71.94], EZE: [-34.82, -58.54], AEP: [-34.56, -58.42]
+};
+function kmEntre(a, b) {
+  const g = Math.PI / 180, x = Math.sin((b[0] - a[0]) * g / 2), y = Math.sin((b[1] - a[1]) * g / 2);
+  return 12742 * Math.asin(Math.sqrt(x * x + Math.cos(a[0] * g) * Math.cos(b[0] * g) * y * y));
+}
+function vistaResumen(v) {
+  const vuelos = v._trans.filter(t => t.modo === "avion" && !t.pendiente);
+  const tramos = vuelos.map(t => { const a = AEROPUERTOS[t.desde.iata], b = AEROPUERTOS[t.hasta.iata]; return a && b ? kmEntre(a, b) : null; });
+  const km = vuelos.length && tramos.every(x => x !== null) ? Math.round(tramos.reduce((x, y) => x + y, 0) / 10) * 10 : null;
+  const aire = vuelos.reduce((x, t) => x + t.durMs, 0);
+  const ciudades = [...new Set(v._camas.map(a => a.ciudad))];
+  const paises = [...new Set(ciudades.map(c => (v.lugares[c] || {}).pais).filter(Boolean))];
+  const noches = v._camas.reduce((x, a) => x + Math.round((aUTC(a.salida, "UTC") - aUTC(a.entrada, "UTC")) / 86400e3), 0);
+  const { gastados, items } = cuentas(v);
+  const alli = gastados.reduce((x, g) => x + aEuros(g), 0), antes = items.reduce((x, g) => x + g.precio, 0), total = alli + antes;
+  const num = (n, t) => `<div><b class="num">${n}</b><span>${esc(t)}</span></div>`;
+  const pl = (n, uno, varios) => n === 1 ? uno : varios;
+  const datos = [num(v.dias.length, pl(v.dias.length, "día", "días"))];
+  if (paises.length > 1) datos.push(num(paises.length, "países"));
+  if (ciudades.length) datos.push(num(ciudades.length, pl(ciudades.length, "ciudad", "ciudades")));
+  if (noches) datos.push(num(noches, pl(noches, "noche", "noches")));
+  if (vuelos.length) datos.push(num(vuelos.length, pl(vuelos.length, "vuelo", "vuelos")), num(Math.round(aire / 3600e3) + " h", "en el aire"));
 
-  /* --- Mini fichas (solo durante el viaje) --- */
-  if (ahora >= v._inicioMs && ahora <= v._finMs) h += `<div class="mini-grid">
-    <div class="mini"><div class="et">Dónde estás</div><div class="vl">${esc(loc.ciudad)}</div></div>
-    <div class="mini"><div class="et">Esta noche</div><div class="vl">${camaHoy ? esc(camaHoy.nombre) : "—"}</div></div>
+  let h = heroe(ciudades[0] || (v.dias[0] || {}).ciudad, `<div class="et">Viaje terminado</div><h3>Bienvenidos a casa</h3>
+    <div class="sub">${esc(v.nombre)} · ${esc(fechaCorta(v.inicio))} – ${esc(fechaCorta(v.fin))} ${v.fin.slice(0, 4)}</div>`);
+  h += seccion("globo", "El viaje en números", paises.join(" y "));
+  h += `<div class="tarjeta resumen">
+    ${km ? `<div class="resumen-km"><b class="num">${miles(km)} km</b><span>volando, en línea recta: ${(km / 40075).toLocaleString("es-ES", { maximumFractionDigits: 1 })} vueltas al mundo</span></div>` : ""}
+    <div class="resumen-datos">${datos.join("")}</div>
+    ${ciudades.length > 1 ? `<div class="resumen-ruta">${ciudades.map(c => `<span>${esc(c)}</span>`).join(ico("flecha", 13))}</div>` : ""}
   </div>`;
-
-  /* --- Próximo trayecto con su tarjeta de embarque --- */
-  const proxT = v._trans.find(t => t.lle > ahora && !t.pendiente);
-  if (proxT) {
-    const m = modoDe(proxT);
-    h += `<div class="tarjeta">${cabeceraTrans(proxT)}${cuerpoTrans(proxT)}
-      ${bloqueDocs(proxT.id, m.docs, docsDe(proxT.id).length ? "Añadir otro" : m.subir)}</div>`;
-  }
-
-  /* --- Hoy --- */
-  const hoyISO = fechaISO(ahora, loc.tz);
-  const dHoy = v.dias.find(d => d.fecha === hoyISO);
-  const restoHoy = ev.filter(e => e.fecha === hoyISO && (e.ms > ahora || e.blando) && e !== prox);
-  if (dHoy && (restoHoy.length || dHoy.comidas.length)) {
-    h += `<div class="dia-cab hoy"><span class="pt"></span><h3>Hoy</h3><span class="ct">${esc(loc.ciudad)}</span></div>
-      <div class="tarjeta">${lineaDia(dHoy, restoHoy)}</div>`;
+  if (total > 0) {
+    const porCat = {};
+    gastados.forEach(g => { const c = g.categoria || "Otros"; porCat[c] = (porCat[c] || 0) + aEuros(g); });
+    const cats = Object.entries(porCat).sort((a, b) => b[1] - a[1]);
+    const mayor = gastados.slice().sort((a, b) => aEuros(b) - aEuros(a))[0];
+    h += seccion("cartera", "Lo que ha costado", "Con lo reservado antes de salir");
+    h += `<div class="tarjeta resumen">
+      <div class="resumen-km"><b class="num">${eur(r2(total))}</b><span class="num">${eur(r2(total / v.dias.length))} al día</span></div>
+      <div class="resumen-datos dos">${num(eur(r2(antes)), "antes de salir")}${num(eur(r2(alli)), "gastado allí")}</div>
+      ${cats.length > 1 ? `<div class="resumen-cats"><div class="apilada">${cats.map(([, n], i) => `<i style="width:${(n / alli * 100).toFixed(2)}%;background:var(--serie-${i % 6})"></i>`).join("")}</div>
+        <div class="leyenda">${cats.map(([c, n], i) => `<span><i style="background:var(--serie-${i % 6})"></i>${esc(c)} <b class="num">${eur(r2(n))}</b></span>`).join("")}</div></div>` : ""}
+      ${mayor ? `<div class="resumen-nota">El gasto más grande allí: <b>${esc(mayor.concepto)}</b>, <span class="num">${eur(r2(aEuros(mayor)))}</span></div>` : ""}
+    </div>`;
   }
   return h;
 }
@@ -1309,7 +1505,7 @@ function fondoPortada(ciudad) {
   const url = fotoCiudad(ciudad);
   if (!url) return "";
   return `<img class="portada-foto" src="${esc(url)}" alt="" loading="lazy" decoding="async"
-      onerror="this.closest('.portada').classList.remove('con-foto');this.remove()">`;
+      onerror="this.closest('.con-foto').classList.remove('con-foto');this.remove()">`;
 }
 
 /* ---------- Dibujos de portada ----------
@@ -1355,7 +1551,7 @@ function vistaViaje() {
   if (v._vacio) return vistaVacio(v);
   const ev = eventos(v);
   const tzRef = v.casa.tz;
-  const hoyISO = fechaISO(ahora, tzRef);
+  const hoyISO = hoyDe(v, ahora);
   const dias = v.dias;
 
   let h = seccion("calendario", "Itinerario",
@@ -1370,18 +1566,25 @@ function vistaViaje() {
 
   const visibles = FILTRO_CIUDAD === "Todas" ? dias : dias.filter(d => d.ciudad === FILTRO_CIUDAD);
 
+  /* Tira de días: se queda pegada arriba y lleva a cualquier día */
+  if (visibles.length > 2) {
+    h += `<div class="tira" id="tira">${visibles.map((d, i) =>
+      `<button class="tira-dia${d.fecha === hoyISO ? " hoy" : ""}${i && visibles[i - 1].ciudad !== d.ciudad ? " otra" : ""}" data-dia="${d.fecha}" aria-label="${esc(fechaCorta(d.fecha) + ", " + (d.ciudad || ""))}">
+        <span>${esc(diaSem(d.ms, tzRef))}</span><b class="num">${+d.fecha.slice(8)}</b></button>`).join("")}</div>`;
+  }
+
   visibles.forEach(d => {
     const evDia = ev.filter(e => e.fecha === d.fecha);
     const esHoy = d.fecha === hoyISO;
     const n = dias.indexOf(d) + 1;
     const vuela = v._trans.some(t => t.modo === "avion" && fechaISO(t.sal, t.tzO) === d.fecha);
-    h += `<div class="tarjeta dia${esHoy ? " hoy" : ""}" ${esHoy ? 'id="diaHoy"' : ""}>
+    h += `<div class="tarjeta dia${esHoy ? " hoy" : ""}" id="dia-${d.fecha}">
       <div class="portada${fotoCiudad(d.ciudad) ? " con-foto" : ""}">
         ${fondoPortada(d.ciudad)}
         <div class="portada-txt">
           <div class="portada-n num">Día ${n} <span>de ${dias.length}</span>${esHoy ? `<b>hoy</b>` : ""}</div>
           <h3>${esc(diaSem(d.ms, tzRef))} ${esc(diaMes(d.ms, tzRef))}</h3>
-          <div class="portada-ct">${esc(d.ciudad || "")}${vuela ? ` · ${ico("avion", 13)} día de vuelo` : ""}</div>
+          <div class="portada-ct">${esc(d.ciudad || "")}${vuela ? ` · ${ico("avion", 13)} día de vuelo` : ""}${lineaTiempo(d.fecha >= hoyISO ? tiempoDe(d.ciudad, d.fecha) : null)}</div>
         </div>
         <div class="portada-dib" aria-hidden="true">${dibujoCiudad(d.ciudad, vuela && !d.planes.length)}</div>
       </div>
@@ -1504,7 +1707,8 @@ function vistaCamas() {
     const pago = a.pagado === false ? `<span class="eti ambar">Sin pagar</span>`
       : a.pagado === "parte" ? `<span class="eti ambar">Pagado en parte</span>` : "";
     h += `<div class="tarjeta">
-      <div class="cama-cab">
+      <div class="cama-cab${fotoCiudad(a.ciudad) ? " con-foto" : ""}">
+        ${fondoPortada(a.ciudad)}
         <span class="eti" style="background:rgba(255,255,255,.22);color:inherit">${esc(a.zona || a.ciudad)}</span>
         <h3>${esc(a.nombre)}</h3>
         <div class="hb">${esc(a.habitacion || "")}</div>
@@ -1566,6 +1770,26 @@ function lineaSync() {
   return `${ico("nubeOk", 13)} Compartido con la hoja · ${haceCuanto(DATOS.recibido)}`;
 }
 
+/** Lo gastado durante el viaje y lo reservado antes (Precios, hoteles y lo
+ *  apuntado con fecha anterior al primer día). Lo usan Dinero y el resumen. */
+function cuentas(v) {
+  const todos = gastosVista(v);
+  const esReserva = g => !!g.fecha && g.fecha < v.inicio;
+  const gastados = todos.filter(g => !esReserva(g)), reservas = todos.filter(esReserva);
+  const items = v.gastos.filter(g => g.precio !== null && g.precio !== undefined).map(g => Object.assign({}, g));
+  v._camas.forEach(a => {
+    if (a.precio === null && !a.puntos) return;
+    items.push({ categoria: "Alojamiento", fecha: a.entrada, detalle: a.nombre, precio: a.precio || 0,
+      pagado: a.pagado !== false && a.pagado !== "parte", nota: [a.pagado === "parte" ? "pagado en parte" : null, a.puntos ? miles(a.puntos) + " puntos" : null].filter(Boolean).join(" · ") || null });
+  });
+  reservas.forEach(g => {
+    items.push({ categoria: g.categoria || "Otros", fecha: g.fecha, detalle: g.concepto, precio: r2(aEuros(g)), pagado: true,
+      nota: [g.moneda !== "EUR" ? miles(g.importe) + " " + g.moneda : null, "apuntado en la app"].filter(Boolean).join(" · "),
+      gastoId: g.id, pendiente: !!g.pendiente });
+  });
+  return { gastados, reservas, items };
+}
+
 function vistaDinero() {
   const v = viaje();
   let h = "";
@@ -1574,10 +1798,7 @@ function vistaDinero() {
      Lo apuntado con fecha ANTERIOR al primer día del viaje es una reserva
      hecha desde casa (un vuelo, una excursión…): va a Presupuesto, con lo de
      la pestaña Precios. Lo apuntado desde el primer día es gasto del viaje. */
-  const todos = gastosVista(v);
-  const esReserva = g => !!g.fecha && g.fecha < v.inicio;
-  const lista = todos.filter(g => !esReserva(g));
-  const reservas = todos.filter(esReserva);
+  const { gastados: lista, reservas, items } = cuentas(v);
   const total = lista.reduce((s, g) => s + aEuros(g), 0);
   const desde = fechaCorta(v.inicio);
   const porCat = {};
@@ -1641,17 +1862,6 @@ function vistaDinero() {
   }
 
   /* --- Presupuesto: lo reservado antes de salir --- */
-  const items = v.gastos.filter(g => g.precio !== null && g.precio !== undefined).map(g => Object.assign({}, g));
-  v._camas.forEach(a => {
-    if (a.precio === null && !a.puntos) return;
-    items.push({ categoria: "Alojamiento", fecha: a.entrada, detalle: a.nombre, precio: a.precio || 0,
-      pagado: a.pagado !== false && a.pagado !== "parte", nota: [a.pagado === "parte" ? "pagado en parte" : null, a.puntos ? miles(a.puntos) + " puntos" : null].filter(Boolean).join(" · ") || null });
-  });
-  reservas.forEach(g => {
-    items.push({ categoria: g.categoria || "Otros", fecha: g.fecha, detalle: g.concepto, precio: r2(aEuros(g)), pagado: true,
-      nota: [g.moneda !== "EUR" ? miles(g.importe) + " " + g.moneda : null, "apuntado en la app"].filter(Boolean).join(" · "),
-      gastoId: g.id, pendiente: !!g.pendiente });
-  });
   if (items.length) {
     const totalP = items.reduce((s, g) => s + g.precio, 0);
     const pend = items.filter(g => !g.pagado).reduce((s, g) => s + g.precio, 0);
@@ -2105,6 +2315,7 @@ function pintarCabecera() {
     $("#cabEmoji").textContent = "🧭";
     $("#relojes").innerHTML = "";
     $("#progreso").innerHTML = "";
+    $("#cabHora").textContent = "";
     return;
   }
   const loc = ubicacion(v, ahora);
@@ -2132,6 +2343,8 @@ function pintarCabecera() {
   (v._camas || []).forEach(a => push(a.ciudad, a.tz, `${diaSem(ahora, a.tz)} ${diaMes(ahora, a.tz)}`));
 
   pintarProgreso(v, ahora);
+  /* Al bajar, los relojes se van con la página y la hora pasa al subtítulo */
+  $("#cabHora").textContent = relojes.slice(0, 2).map(x => `${x.etiqueta} ${hora(ahora, x.tz)}`).join(" · ");
 
   $("#relojes").innerHTML = relojes.slice(0, 4).map(r => `
     <div class="reloj">
@@ -2153,7 +2366,7 @@ function pintarProgreso(v, ahora) {
     if (ult && ult.ciudad === d.ciudad) ult.n++;
     else tramos.push({ ciudad: d.ciudad || "", n: 1 });
   });
-  const hoy = fechaISO(ahora, v.casa.tz);
+  const hoy = hoyDe(v, ahora);
   const i = dias.findIndex(d => d.fecha === hoy);
   let pos, texto;
   if (hoy < dias[0].fecha) {
@@ -2216,8 +2429,41 @@ function pintar(mantenerScroll, mensaje) {
     const t = TABS.find(x => x.id === estado.pestana) || TABS[0];
     $("#vista").innerHTML = t.v();
   }
-  if (mantenerScroll) window.scrollTo(0, y); else window.scrollTo(0, 0);
+  if (mantenerScroll) window.scrollTo(0, y);
+  else {
+    window.scrollTo(0, 0);
+    if (v && estado.conexion && !mensaje && estado.pestana === "viaje") irADia(hoyDe(v, Date.now()));
+  }
+  _diaPintado = v ? hoyDe(v, Date.now()) : null;
+  marcarTira();
 }
+
+/* --- Tira de días: ir a un día y marcar el que se está viendo --- */
+let _diaPintado = null, _tiraPide = false;
+function irADia(fecha, suave) {
+  const el = document.getElementById("dia-" + fecha);
+  if (el) el.scrollIntoView({ block: "start", behavior: suave && !matchMedia("(prefers-reduced-motion: reduce)").matches ? "smooth" : "auto" });
+}
+function marcarTira() {
+  _tiraPide = false;
+  const tira = $("#tira");
+  if (!tira) return;
+  const limite = tira.getBoundingClientRect().bottom + 40;
+  const dias = $$(".tarjeta.dia");
+  let visto = dias[0];
+  dias.forEach(d => { if (d.getBoundingClientRect().top <= limite) visto = d; });
+  if (window.scrollY > 0 && window.innerHeight + window.scrollY >= document.documentElement.scrollHeight - 4) visto = dias[dias.length - 1];
+  if (!visto) return;
+  const b = tira.querySelector(`[data-dia="${visto.id.slice(4)}"]`);
+  if (!b || b.getAttribute("aria-current")) return;
+  $$("[aria-current]", tira).forEach(x => x.removeAttribute("aria-current"));
+  b.setAttribute("aria-current", "date");
+  tira.scrollTo({ left: b.offsetLeft - (tira.clientWidth - b.offsetWidth) / 2 });
+}
+window.addEventListener("scroll", () => {
+  document.documentElement.classList.toggle("bajado", window.scrollY > 90);
+  if (!_tiraPide) { _tiraPide = true; requestAnimationFrame(marcarTira); }
+}, { passive: true });
 
 function cambiarViaje(id) {
   const v = VIAJES.find(x => x.id === id) || VIAJES[0];
@@ -2225,16 +2471,17 @@ function cambiarViaje(id) {
   estado.viajeActivo = v ? v.id : null;
   FILTRO_CIUDAD = "Todas"; FILTRO_MODO = "todos"; ABIERTO_CAT = null;
   guardarEstado();
-  recargarDocs().then(() => { pintar(); docsNube(); });
+  recargarDocs().then(() => { pintar(); docsNube(); traerTiempo(); });
 }
 
 /* --- Delegación de eventos --- */
 document.addEventListener("click", async ev => {
-  const t = ev.target.closest("[data-tab],[data-ver],[data-ciudad],[data-modo],[data-cat],[data-check],[data-modo-noche],[data-cambiar-viaje],[data-elegir-viaje],[data-nuevo-gasto],[data-editar-gasto],[data-tipo],[data-cerrar-hoja],[data-cerrar-visor],[data-borrar-doc],[data-renombrar],[data-renombrar-visor],[data-bajar],[data-sincronizar],[data-invitar],[data-anadir-viaje],[data-conectar],[data-conexion]");
+  const t = ev.target.closest("[data-tab],[data-dia],[data-ver],[data-ciudad],[data-modo],[data-cat],[data-check],[data-modo-noche],[data-cambiar-viaje],[data-elegir-viaje],[data-nuevo-gasto],[data-editar-gasto],[data-tipo],[data-cerrar-hoja],[data-cerrar-visor],[data-borrar-doc],[data-renombrar],[data-renombrar-visor],[data-bajar],[data-sincronizar],[data-invitar],[data-anadir-viaje],[data-conectar],[data-conexion]");
   if (!t) return;
   const d = t.dataset;
 
   if (d.tab)     { estado.pestana = d.tab; guardarEstado(); cerrarHoja(); pintar(); }
+  else if (d.dia) irADia(d.dia, true);
   else if (d.ver) { abrirVisor(d.ver); }
   else if (d.ciudad) { FILTRO_CIUDAD = d.ciudad; pintar(true); }
   else if (d.modo) { FILTRO_MODO = d.modo; pintar(true); }
@@ -2345,10 +2592,16 @@ let _ultimaVuelta = 0, _swReg = null;
 function buscarVersion() { if (_swReg) _swReg.update().catch(() => {}); }
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && Date.now() - _ultimaVuelta > 60000) {
-    _ultimaVuelta = Date.now(); sincronizar(); buscarVersion();
+    _ultimaVuelta = Date.now(); sincronizar(); buscarVersion(); traerTiempo();
+    /* La hora ha pasado: «Ahora» se vuelve a pintar, y si ya es otro día, también «Viaje» */
+    const v = viaje(), libre = $("#hoja").dataset.abierto !== "1" && $("#visor").dataset.abierto !== "1";
+    if (v && libre) {
+      if (_diaPintado !== hoyDe(v, Date.now()) && ["ahora", "viaje"].includes(estado.pestana)) pintar();
+      else if (estado.pestana === "ahora") pintar(true);
+    }
   }
 });
-window.addEventListener("online", () => sincronizar());
+window.addEventListener("online", () => { sincronizar(); traerTiempo(); });
 window.addEventListener("offline", () => { SYNC.estado = "offline"; pintarSync(); });
 
 /* ============================ 18. ARRANQUE ========================== */
@@ -2372,7 +2625,7 @@ window.addEventListener("offline", () => { SYNC.estado = "offline"; pintarSync()
   pintar();
   _ultimaVuelta = Date.now();
   if (estado.conexion) {
-    sincronizar();
+    sincronizar().then(traerTiempo);
   }
 
   /* Persistencia del almacenamiento y service worker */
