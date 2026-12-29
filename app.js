@@ -2607,6 +2607,19 @@ window.addEventListener("offline", () => { SYNC.estado = "offline"; pintarSync()
 /* ============================ 18. ARRANQUE ========================== */
 
 (async function arrancar() {
+  /* Service worker, lo primero de todo: cuando hay versión nueva la app se
+     recarga sola una vez. Si se escucha tarde, el aviso ya ha pasado y se
+     sigue viendo la versión anterior hasta la próxima vez. */
+  if ("serviceWorker" in navigator) {
+    const habia = !!navigator.serviceWorker.controller;
+    let recargando = false;
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (habia && !recargando && $("#hoja").dataset.abierto !== "1") { recargando = true; location.reload(); }
+    });
+    navigator.serviceWorker.register("sw.js", { updateViaCache: "none" })
+      .then(r => { _swReg = r; }).catch(e => console.warn("SW:", e));
+  }
+
   cargarEstado();
   cargarDatos();
 
@@ -2628,16 +2641,6 @@ window.addEventListener("offline", () => { SYNC.estado = "offline"; pintarSync()
     sincronizar().then(traerTiempo);
   }
 
-  /* Persistencia del almacenamiento y service worker */
-  try { if (navigator.storage && navigator.storage.persist) await navigator.storage.persist(); } catch (e) {}
-  if ("serviceWorker" in navigator) {
-    // Cuando subes una versión nueva de la app, se recarga sola una vez.
-    const habia = !!navigator.serviceWorker.controller;
-    let recargando = false;
-    navigator.serviceWorker.addEventListener("controllerchange", () => {
-      if (habia && !recargando && $("#hoja").dataset.abierto !== "1") { recargando = true; location.reload(); }
-    });
-    navigator.serviceWorker.register("sw.js", { updateViaCache: "none" })
-      .then(r => { _swReg = r; }).catch(e => console.warn("SW:", e));
-  }
+  /* Que el navegador no borre los datos guardados si le falta espacio */
+  try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); } catch (e) {}
 })();

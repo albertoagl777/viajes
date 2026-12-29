@@ -135,5 +135,5 @@ Para que un viaje viejo deje de salir en la app: `📱 Viaje › Visible en la a
 - Las fotos se suben reducidas (2.000 px como mucho). De un PDF se sube la imagen de cada página.
 - **Las marcas de la mochila** son de cada móvil (cada uno hace su maleta).
 - **Si cambias el código del script** (no las hojas), ve a *Implementar › Gestionar implementaciones › ✏️ › Versión: Nueva versión*. La URL no cambia.
-- **Si cambias archivos de la app en GitHub**, sube el número `VERSION` de `sw.js`. Los móviles se recargan solos con la versión nueva. La app busca versión nueva al abrirla, al volver a ella y al pulsar el botón de actualizar (desde la v18).
+- **Si cambias archivos de la app en GitHub**, sube el número `VERSION` de `sw.js`. Los móviles se recargan solos con la versión nueva. La app busca versión nueva al abrirla, al volver a ella y al pulsar el botón de actualizar, y se recarga sola (desde la v23).
 - **Si algo no cuadra**, en el script ejecuta `probar`: el registro dice qué lee de cada hoja y qué avisos hay.
