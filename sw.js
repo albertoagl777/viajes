@@ -7,7 +7,7 @@
    app.css, index.html…) sube el número de VERSION.
    =========================================================================== */
 
-const VERSION = "v23";
+const VERSION = "v24";
 const CACHE = "misviajes-" + VERSION;
 
 const ARCHIVOS = [

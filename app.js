@@ -1200,7 +1200,10 @@ function vistaResumen(v) {
   const km = vuelos.length && tramos.every(x => x !== null) ? Math.round(tramos.reduce((x, y) => x + y, 0) / 10) * 10 : null;
   const aire = vuelos.reduce((x, t) => x + t.durMs, 0);
   const ciudades = [...new Set(v._camas.map(a => a.ciudad))];
-  const paises = [...new Set(ciudades.map(c => (v.lugares[c] || {}).pais).filter(Boolean))];
+  /* Una noche de paso en vuestro país no cuenta como país visitado */
+  const todosPaises = [...new Set(ciudades.map(c => (v.lugares[c] || {}).pais).filter(Boolean))];
+  const fuera = todosPaises.filter(p => p !== (v.lugares[v.casa.ciudad] || {}).pais);
+  const paises = fuera.length ? fuera : todosPaises;
   const noches = v._camas.reduce((x, a) => x + Math.round((aUTC(a.salida, "UTC") - aUTC(a.entrada, "UTC")) / 86400e3), 0);
   const { gastados, items } = cuentas(v);
   const alli = gastados.reduce((x, g) => x + aEuros(g), 0), antes = items.reduce((x, g) => x + g.precio, 0), total = alli + antes;
@@ -1216,7 +1219,7 @@ function vistaResumen(v) {
     <div class="sub">${esc(v.nombre)} · ${esc(fechaCorta(v.inicio))} – ${esc(fechaCorta(v.fin))} ${v.fin.slice(0, 4)}</div>`);
   h += seccion("globo", "El viaje en números", paises.join(" y "));
   h += `<div class="tarjeta resumen">
-    ${km ? `<div class="resumen-km"><b class="num">${miles(km)} km</b><span>volando, en línea recta: ${(km / 40075).toLocaleString("es-ES", { maximumFractionDigits: 1 })} vueltas al mundo</span></div>` : ""}
+    ${km ? `<div class="resumen-km"><b class="num">${miles(km)} km</b><span>volando, en línea recta${km >= 20000 ? `: ${(km / 40075).toLocaleString("es-ES", { maximumFractionDigits: 1 })} vueltas al mundo` : ""}</span></div>` : ""}
     <div class="resumen-datos">${datos.join("")}</div>
     ${ciudades.length > 1 ? `<div class="resumen-ruta">${ciudades.map(c => `<span>${esc(c)}</span>`).join(ico("flecha", 13))}</div>` : ""}
   </div>`;
@@ -1225,10 +1228,10 @@ function vistaResumen(v) {
     gastados.forEach(g => { const c = g.categoria || "Otros"; porCat[c] = (porCat[c] || 0) + aEuros(g); });
     const cats = Object.entries(porCat).sort((a, b) => b[1] - a[1]);
     const mayor = gastados.slice().sort((a, b) => aEuros(b) - aEuros(a))[0];
-    h += seccion("cartera", "Lo que ha costado", "Con lo reservado antes de salir");
+    h += seccion("cartera", "Lo que ha costado", alli ? "Con lo reservado antes de salir" : "Lo reservado antes de salir; no hay gastos apuntados allí");
     h += `<div class="tarjeta resumen">
       <div class="resumen-km"><b class="num">${eur(r2(total))}</b><span class="num">${eur(r2(total / v.dias.length))} al día</span></div>
-      <div class="resumen-datos dos">${num(eur(r2(antes)), "antes de salir")}${num(eur(r2(alli)), "gastado allí")}</div>
+      ${alli ? `<div class="resumen-datos dos">${num(eur(r2(antes)), "antes de salir")}${num(eur(r2(alli)), "gastado allí")}</div>` : ""}
       ${cats.length > 1 ? `<div class="resumen-cats"><div class="apilada">${cats.map(([, n], i) => `<i style="width:${(n / alli * 100).toFixed(2)}%;background:var(--serie-${i % 6})"></i>`).join("")}</div>
         <div class="leyenda">${cats.map(([c, n], i) => `<span><i style="background:var(--serie-${i % 6})"></i>${esc(c)} <b class="num">${eur(r2(n))}</b></span>`).join("")}</div></div>` : ""}
       ${mayor ? `<div class="resumen-nota">El gasto más grande allí: <b>${esc(mayor.concepto)}</b>, <span class="num">${eur(r2(aEuros(mayor)))}</span></div>` : ""}
@@ -2638,6 +2641,7 @@ window.addEventListener("offline", () => { SYNC.estado = "offline"; pintarSync()
   pintar();
   _ultimaVuelta = Date.now();
   if (estado.conexion) {
+    traerTiempo();                                 // con lo guardado, sin esperar a las hojas
     sincronizar().then(traerTiempo);
   }
 
